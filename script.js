@@ -85,13 +85,13 @@ const SoundManager = {
     if (!this.ctx) return;
     try {
       const now = this.ctx.currentTime;
-      [0, 0.18, 0.36].forEach((offset) => {
+      [0, 0.25, 0.50].forEach((offset) => {
         const osc = this.ctx.createOscillator();
         const gain = this.ctx.createGain();
-        osc.type = 'square';
+        osc.type = 'sine';
         osc.frequency.setValueAtTime(1046, now + offset);
-        gain.gain.setValueAtTime(0.08, now + offset);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.12);
+        gain.gain.setValueAtTime(0.50, now + offset);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.20);
         osc.connect(gain);
         gain.connect(this.masterGain);
         osc.start(now + offset);
@@ -109,7 +109,7 @@ const SoundManager = {
       const gain = this.ctx.createGain();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(150 + Math.random() * 45, t);
-      gain.gain.setValueAtTime(0.025, t);
+      gain.gain.setValueAtTime(0.45, t);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
       osc.connect(gain);
       gain.connect(this.masterGain);
