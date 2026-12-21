@@ -1,12 +1,12 @@
 /* =====================================================================
-   1. Web Audio API 純程式音效與動態 BGM 系統
+   1. Web Audio API 純程式音效 + 自訂 BGM 系統
    ===================================================================== */
 const SoundManager = {
   ctx: null,
   masterGain: null,
   enabled: true,
   bgmStarted: false,
-  bgmAudio: new Audio('sound/BGM.aac'), // 👈 指向你自己的 BGM 檔
+  bgmAudio: new Audio('sound/bgm.mp3'), // 若使用其他檔名或格式，請同步修改這裡
 
   init() {
     if (!this.ctx) {
@@ -22,32 +22,31 @@ const SoundManager = {
     }
   },
 
- toggle() {
+  toggle() {
     this.enabled = !this.enabled;
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this.enabled ? 1 : 0, this.ctx.currentTime, 0.05);
     }
     if (this.bgmAudio) {
-      this.bgmAudio.muted = !this.enabled; // 同步靜音／恢復 BGM
+      this.bgmAudio.muted = !this.enabled;
     }
     return this.enabled;
   },
 
-  // 動態環境 BGM（低頻壓迫嗡鳴 + 真相值變調層）
-// 播放自己的背景 BGM（自動循環）
   startAmbientBGM() {
     if (this.bgmStarted) return;
     this.bgmStarted = true;
     try {
-      this.bgmAudio.loop = true;          // 無限循環播放
-      this.bgmAudio.volume = 0.35;        // 音量 0.0 ~ 1.0，怕蓋過音效可以調小
+      this.bgmAudio.loop = true;
+      this.bgmAudio.volume = 0.35;
       this.bgmAudio.muted = !this.enabled;
       this.bgmAudio.playbackRate = 1.0;
-      this.bgmAudio.play().catch(() => {});
+      this.bgmAudio.play().catch((err) => {
+        console.log('BGM 播放失敗原因：', err);
+      });
     } catch (e) {}
   },
 
-  // 真相 >= 70% 變成「浴逝」時，讓你的 BGM 放慢變詭異！
   setTruthHighBGM(isHigh) {
     try {
       if (this.bgmAudio) {
@@ -56,7 +55,7 @@ const SoundManager = {
     } catch (e) {}
   },
 
-  // 開始遊戲：復古 07:00 電子鬧鐘「嗶-嗶-嗶！」
+  // 開始遊戲：07:00 電子鬧鐘
   playGameStart() {
     if (!this.ctx) return;
     try {
@@ -85,7 +84,7 @@ const SoundManager = {
       const gain = this.ctx.createGain();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(150 + Math.random() * 45, t);
-      gain.gain.setValueAtTime(0.70, t);
+      gain.gain.setValueAtTime(0.60, t);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
       osc.connect(gain);
       gain.connect(this.masterGain);
@@ -104,7 +103,7 @@ const SoundManager = {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(980 + Math.random() * 120, t);
       osc.frequency.exponentialRampToValueAtTime(300, t + 0.11);
-      gain.gain.setValueAtTime(0.06, t);
+      gain.gain.setValueAtTime(0.70, t);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
       osc.connect(gain);
       gain.connect(this.masterGain);
@@ -113,7 +112,7 @@ const SoundManager = {
     } catch (e) {}
   },
 
-  // 死亡衝擊音（低頻墜落 + 白噪音斷音）
+  // 死亡衝擊音
   playDeathSound() {
     if (!this.ctx) return;
     try {
@@ -123,7 +122,7 @@ const SoundManager = {
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(130, t);
       osc.frequency.exponentialRampToValueAtTime(22, t + 0.85);
-      gain.gain.setValueAtTime(0.28, t);
+      gain.gain.setValueAtTime(0.35, t);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
       osc.connect(gain);
       gain.connect(this.masterGain);
@@ -145,7 +144,7 @@ const SoundManager = {
     } catch (e) {}
   },
 
-  // 心跳聲（咚—咚）
+  // 心跳聲
   playHeartbeat() {
     if (!this.ctx) return;
     try {
@@ -185,7 +184,7 @@ const SoundManager = {
     } catch (e) {}
   },
 
-  // 質變為「浴逝」時的故障雜訊
+  // 質變故障雜訊
   playGlitchBurst() {
     if (!this.ctx) return;
     try {
@@ -210,570 +209,593 @@ const SoundManager = {
 // 背景隨機滴水音效
 setInterval(() => {
   if (GameState.started && !GameState.isDead && !GameState.isEnding) {
-    if (Math.random() < 0.35) {
+    if (Math.random() < 0.55) {
       SoundManager.playWaterDrip();
     }
   }
 }, 4500);
 
 /* =====================================================================
-   2. 遊戲狀態與物品定義
+   2. 遊戲狀態、物品清單與線索一覽（對齊 PDF (1)）
    ===================================================================== */
 const GameState = {
   started: false,
   deaths: 0,
-  truth: 0,
-  mutated: false,
-  currentSceneId: 'bedroom_wake',
-  traumaSet: new Set(),
-  inventory: {},
+  truth: 0,              // 全域真相值 (0 ~ 7+)
+  mutated: false,        // truth >= 5 (超過 70%) 標題質變為「浴逝」
+  currentSceneId: 'opening',
+  traumaSet: new Set(),  // 已觸發死亡的選項 id
+  seenDeaths: new Set(), // 已觸發過的死亡 key
+  inventory: {},         // 永久持有的物品與線索
+  clues: new Set(),      // 用來判斷條件的線索 key
   isDead: false,
   isEnding: false,
+  storyPageIndex: 0,     // 林如安的故事分頁索引
 
   flags: {
-    readPrescription: false,
-    readMirrorNote: false,
-    checkedFridge: false,
-    hasKey: false,
-    cabinetUnlocked: false,
-    hasTowel: false,
-    hasTape: false,
-    wipedMirror: false,
-    playedTape: false,
-    drainedTub: false,
-    inspectedPhoto: false
+    hasAmulet: false,
+    laptopCharged: false,
+    deskSafeDone: false,
+    roadFileDone: false,
+    bathSoundDone: false,
+    recordingOpened: false,
+    recordingListened: false,
+    truthFromData: false,
+    truthFromHead: false
   }
 };
 
+// 物品清單（永久持有）
 const ItemData = {
-  prescription: {
-    name: '精神科藥瓶',
-    desc: '一瓶強效創傷後應激鎮靜劑。處方標籤印著：患者「林子衡」。\n備註寫著：【請務必準時服用，勿沉溺於過去幻覺】。劑量已被翻倍服用。'
+  amulet: {
+    name: '物品：平安符',
+    desc: '小小的紅色布包上繡著「平安」二字，將它攥在手心，你感到了些許安心。'
+  }
+};
+
+// 線索一覽
+const ClueData = {
+  phone_pw: {
+    name: '線索：手機密碼',
+    desc: '手機突然多出了不知道要輸入什麼的密碼鎖。'
   },
-  key: {
-    name: '黃銅小鑰匙',
-    desc: '一把被水鏽蝕的細小黃銅鑰匙。上面刻著浴室洗手台鏡櫃的編號。'
+  laptop_world: {
+    name: '線索：筆電世界',
+    desc: '在被吸進筆電的世界裡時看見了各種企劃書和聊天對話，如果有辦法看清內容的話，或許對調查有幫助？'
   },
-  towel: {
-    name: '乾淨的白毛巾',
-    desc: '折疊整齊的乾燥白毛巾，散發著淡淡的薰衣草洗衣粉香味。那曾是她最喜歡的味道。'
+  wall_text: {
+    name: '線索：牆上文字',
+    desc: '在顛倒的視角中，隱約看見牆上的血跡寫著歪曲的「ΣO」字樣。'
   },
-  tape: {
-    name: '卡式錄音帶',
-    desc: '標籤手寫著「2025.11.07 雨夜」。一年前那個暴風雨之夜，錄音機意外錄下的聲音。'
+  mystery_str: {
+    name: '線索：神秘字串',
+    desc: '筆電的桌面上只剩下一個文字檔案，裡面寫著「fu06xu;3jo4au4a83g412」，是什麼意思呢？'
   },
-  photo: {
-    name: '浸濕的拍立得照片',
-    desc: '照片裡是笑容燦爛的少女「語萱」。背面寫著：「子衡，即使這世界下著大雨，我也希望能看到你真正的微笑。」'
+  bath_clue: {
+    name: '線索：浴室',
+    desc: '浴室裡隱約有著液體緩緩滴落的聲響，如果更仔細聆聽的話，在錯落的滴答聲中似乎聽見了低頻的嗡鳴聲。'
+  },
+  exhaust_fan: {
+    name: '線索：抽風機',
+    desc: '安靜的浴室內規律且不停運轉的低鳴聲，聽起來就像是……抽風機的聲音。'
+  },
+  phone_rec: {
+    name: '線索：手機錄音',
+    desc: '手機裡有一條長達43分鐘的錄音，錄音前段是你的聲音。你的聲音逐漸變得氣息不穩，在兩聲沉悶的撞擊聲後徹底沒了聲音，後面42分鐘只有抽風機默默運轉的噪音，以及隱約的、幾乎聽不到的呼吸聲。'
+  }
+};
+
+function addItem(key) {
+  if (ItemData[key] && !GameState.inventory['item_' + key]) {
+    GameState.inventory['item_' + key] = ItemData[key];
+  }
+}
+
+function addClue(key) {
+  if (ClueData[key]) {
+    GameState.clues.add(key);
+    GameState.inventory['clue_' + key] = ClueData[key];
+  }
+}
+
+/* =====================================================================
+   3. 死亡數甦醒過場文本（完全對齊 PDF (2)）
+   ===================================================================== */
+function getWakeTextByDeaths(d) {
+  if (d === 0) {
+    return `後腦傳出像是被鈍器重擊的劇痛，視線逐漸聚焦。艱難地舉起冰涼僵硬的手關掉還在鳴響的鬧鐘，看到大大的7:00，整個人立刻嚇得彈起身。\n\n再不出門就要趕不上回家的高鐵了！！！`;
+  } else if (d === 1) {
+    return `「哈...哈...」你忍不住大喘著粗氣試圖平復呼吸，全身彷彿還定格在方才的可怕遭遇中，止不住的顫抖。\n\n「是惡夢嗎...？」你僥倖地想著。\n\n定睛一看時間依舊定格在 7:00 。不，這肯定有什麼不對勁。`;
+  } else if (d === 2) {
+    return `死亡的餘韻還纏繞在咽喉，胸腔裡的心跳卻固執地鼓動著，殘酷地將靈魂拽回名為「活著」的深淵。\n\n冰冷的軀幹裡流動著滾燙的血液，你知道自己又重新活過來了。\n\n時間還是熟悉的 7:00 。`;
+  } else if (d <= 5) {
+    return `意識伴隨著鬧鐘聲回到軀體，不斷重複的死亡讓你瀕臨崩潰。\n\n「為什麼......」你緊抓著胸前，感受著底下有力的節奏一下下敲擊在手中。\n\n就算不得不接受了被困在早晨的現實，你還是沒辦法習慣反覆經歷死亡的折磨。\n\n儘管思想還陷入在一片混亂中，身體卻已早一步下了床，準備繼續探索。`;
+  } else if (d <= 10) {
+    return `你再次緩緩睜開了眼皮。一樣的時間，一樣的地點。你開始習慣了一再循環的現象。\n\n「我逃得出去嗎？為什麼要逃？」你忍不住開始思考掙扎的意義。「一切只不過是一直在重蹈覆轍而已。」\n\n腦海深處有道聲音在懇求自己不要放棄，繼續堅持。不知為何身體又自主地下了床，機械式地邁開了腳步。`;
+  } else if (d <= 15) {
+    return `你拖著行屍走肉般的軀殼，身體宛若被絲線操控著，一靜一動都不由自我意識掌控。\n\n這一切的意義是什麼？為什麼要把我困在這裡？`;
+  } else if (d <= 20) {
+    return `… … … … … … … … … … … …\n\n你無話可說，只是麻木的站立、行走。\n\n快點結束這個遊戲吧。\n\n… … … … … … … … … … … …`;
+  } else if (d <= 25) {
+    return `… … … … … … … … … … … … … … … … … … … … … … …\n… … … … … … … … … … … … … … … … … … … … … … …\n… … … … … … … … … … … … … … … … … … … … … … …\n… … … … … … … … … … … … … … … … … … … … … … …`;
+  } else {
+    return `fu/31j6ul4y94b;4ji3n3xk7…\n194wji su3z;4eji4ji3nj04ji3fu.6su3xk7\nb;4ji3y4u.6187…\n1j6ul4y94183ji32k7wj/4dj32; yji4su32k7xk4fm4xk7\n… … …\nsu31j4u/ e9 d042l45k4ek7\n5/4t;6u.6j06g41j4dk3s/6d042l45k4tj04jp6y42k7\nc8 …su3dk35p cp3sk7……\nk4ai6…\n逾昜ｽ邇ｩ蠕鈴幕蠢 ^^`;
+  }
+}
+
+/* =====================================================================
+   4. 所有死亡事件定義（完全對齊 PDF (3)）
+   ===================================================================== */
+const Deaths = {
+  death_pocket: {
+    desc: '你慌亂地起身，拿起椅子上掛著的外套翻找著口袋。指尖剛一碰到冰冷的鑰匙，漆黑裡卻突然爆出一股強勁的吸力。指尖在恍惚間便消失無蹤，在你還沒來得及抽手之前，全身在毫秒內被捲入黑暗，徒留一件外套掉落在地...\n\n死因：多啦O夢的異次元口袋。'
+  },
+  death_void: {
+    desc: '你二話不說拿起背包就打開門，外面卻彷彿虛空一般一片漆黑。剛想關上門，身後突然一股推力，將你一把推入萬丈深淵。你在無盡的下墜中逐漸閉上眼，停止呼吸，身體變得冰冷，意識開始出走...\n\n死因：意外墜落門外的虛空。'
+  },
+  death_floor: {
+    desc: '「反正都要來不及了，不如就慢慢準備，到時候再買自由座就好了。」你這麼想著，慢悠悠地下床，卻驚見地面化作無數眼睛，踩在上面還黏膩膩的。剛想邁出腳步就發現動彈不得，身體從腳跟開始緩慢溶解，與地面融合，直到一根髮絲都不留...\n\n死因：和受汙染的地板融為一體。'
+  },
+  death_no_escape: {
+    desc: '你深吸一口氣後，直接奪門而出。身旁一襲黑影竄出，將你禁錮住後鑽入你的嘴裡。等再次睜開眼，映入眼簾的是你手持染血的刀，地面上屍橫遍野，全都是你所愛之人，就連寵物都沒逃過。在刀尖指向自己的心臟時，腦裡傳來低沉的話語…「不 可 以 逃 跑 喔！」\n\n死因：選擇逃離'
+  },
+  death_data: {
+    desc: '你走近筆電，卻發現螢幕還亮著。剛想仔細看畫面上的東西時，螢幕隨之發出一陣強烈的白光，將你吸收進充滿文字的空間，到處都飄著【企劃書】的字樣和聊天對話框。你還未來得及做出反應，這個空間就像關機一樣變成一片漆黑，而你也被黑暗吞噬...\n\n死因：淪為數據碎片。',
+    onDeath: () => {
+      addClue('laptop_world');
+      if (!GameState.flags.truthFromData) {
+        GameState.flags.truthFromData = true;
+        increaseTruth(1);
+      }
+    }
+  },
+  death_head: {
+    desc: '你走到餐桌旁，看著桌上一疊的資料和企劃案和見底的咖啡罐。突然一陣天旋地轉，眼前的景象上下倒置並不斷上升，直到傳來一聲撞擊才停下。失去意識的前一秒，你看見牆上扭曲的血痕，而地面上那個沒了頭的身體正倒在一片血泊中...\n\n死因：被未知力量拔去頭顱。',
+    onDeath: () => {
+      addClue('wall_text');
+      if (!GameState.flags.truthFromHead) {
+        GameState.flags.truthFromHead = true;
+        increaseTruth(1);
+      }
+    }
+  },
+  death_soup: {
+    desc: '你用湯匙舀了一口蛋花湯起來喝，吞入口的瞬間腹部傳來劇烈灼燒。鍋裡的湯變成了黑紅色的不明液體，上頭還飄著各種人體部位。你想催吐，卻只有血液不斷的噴湧而出，隨著血液一起吐出口腔的還有內臟。沒過多久你的腹部變成了一個洞，而你也倒在地上失去了意識...\n\n死因：誤飲詛咒死水。'
   }
 };
 
 /* =====================================================================
-   3. 劇情場景圖與階梯式甦醒文本
+   5. 所有地點與事件（完全對齊 PDF (4) (5) (6) (7) (8)）
    ===================================================================== */
 const Scenes = {
-  bedroom_wake: {
+  // 最初開局（死亡數 = 0）
+  opening: {
+    location: '【 臥室 】',
+    time: '07:00',
+    text: () => getWakeTextByDeaths(0),
+    choices: () => [
+      { id: 'open_ticket', label: '尋找高鐵票', action: 'death_pocket', isFatal: true },
+      { id: 'open_rush', label: '抓起背包就衝出門', action: 'death_void', isFatal: true },
+      { id: 'open_slow', label: '慢慢地做準備', action: 'death_floor', isFatal: true }
+    ]
+  },
+
+  // 死亡後清醒過場 → 自動轉入【地點：臥室】
+  wakeup_transition: {
+    location: '【 清醒 】',
+    time: '07:00',
+    text: () => getWakeTextByDeaths(GameState.deaths),
+    choices: () => [
+      { id: 'enter_bedroom_after_wake', label: '下床環顧臥室', action: 'bedroom' }
+    ]
+  },
+
+  // 【地點：臥室】（PDF 5）
+  bedroom: {
     location: '【 臥室 】',
     time: '07:00',
     text: () => {
-      // 0 次：最初開局趕高鐵
-      if (GameState.deaths === 0) {
-        return `後腦傳出像是被鈍器重擊的劇痛，視線逐漸聚焦。艱難地舉起冰涼僵硬的手關掉還在鳴響的鬧鐘，看到大大的7:00，整個人立刻嚇得彈起身。\n\n再不出門就要趕不上高鐵了！！！`;
-      }
-      // 1 次：第一次死亡甦醒的驚魂與僥倖
-      else if (GameState.deaths === 1) {
-        return `「哈...哈...」你忍不住大喘著粗氣試圖平復呼吸，全身彷彿還定格在方才的可怕遭遇中，止不住的顫抖。\n\n「是惡夢嗎...？」你僥倖地想著。\n\n定睛一看時間依舊定格在 7:00 。不，這肯定有什麼不對勁。`;
-      }
-      // 2 ~ 3 次：意識到深陷異常囚籠的恐慌
-      else if (GameState.deaths < 4) {
-        return `「呼——哈——！」你再次從床頭猛地驚醒，手心滿是冷汗。\n\n鬧鐘指針依然冰冷地指著 07:00。\n無論是深淵、黑水還是被地磚吞噬的痛楚... 那些絕不是單純的惡夢。這棟公寓，正用某種未知的方式將你囚禁在此。`;
-      }
-      // 4 ~ 6 次：創傷烙印於骨髓、精神磨損
-      else if (GameState.deaths < 7) {
-        return `又一次醒來。每一次死亡的窒息與絞痛，都化作實質的幻痛刻進了骨髓。\n\n你抱著頭蜷縮在床頭，指尖不受控制地抽搐。\n07:00... 又是 07:00。精神逐漸在清醒與瘋狂的邊緣磨損，外頭的水滴聲彷彿正一滴一滴敲打著你的神經。`;
-      }
-      // 7 次以上：徹底麻木、面對無盡輪迴的死寂
-      else {
-        return `「...」\n\n你麻木地睜開眼睛，甚至連驚呼或喘息都已經不再產生。\n指針死死停在 07:00。死亡已經無法再讓你感到意外，你只是平靜地看著天花板，在無盡的絕望輪迴中，默默等待著某種轉機。`;
+      const t = GameState.truth;
+      if (t >= 7) {
+        return `紅色與黑色的不明物體充滿了整間臥室，還散發著某種異樣的味道，空氣中的嗡鳴震耳欲聾。\n\n快！快跑去浴室！！`;
+      } else if (t >= 3) {
+        return `不知道是否為錯覺，總感覺四周變昏暗了些，視野所及之處彷若蒙上一層薄薄的灰。\n\n揉揉眼睛後視線變清晰了一點。但周遭的溫度是不是變低了？`;
+      } else if (t >= 2 && !GameState.flags.hasAmulet) {
+        return `你再次認真觀察臥室佈置，試圖找出除手機以外的線索。\n\n視線掃過床頭櫃，發現一個憑空冒出來的平安符。`;
+      } else {
+        return `柔軟的床、散落在地的棉被、放在枕頭旁的手機，一切都和平時沒兩樣。`;
       }
     },
     choices: () => {
-      // 第 0 輪（未死亡時）：三種必定致死開局選項
-      if (GameState.deaths === 0) {
-        return [
-          {
-            id: 'init_toilet',
-            label: '去廁所洗漱',
-            action: 'fatal_init_toilet',
-            isFatal: true
-          },
-          {
-            id: 'init_rush',
-            label: '抓起背包就衝出門',
-            action: 'fatal_init_rush',
-            isFatal: true
-          },
-          {
-            id: 'init_slow',
-            label: '慢慢地做準備',
-            action: 'fatal_init_slow',
-            isFatal: true
-          }
-        ];
+      const list = [
+        { id: 'bed_phone', label: '觀察床邊', action: 'event_phone' },
+        { id: 'bed_living', label: '觀察客廳', action: 'living_room' },
+        { id: 'bed_kitchen', label: '觀察廚房', action: 'kitchen' },
+        { id: 'bed_bath', label: '觀察廁所', action: 'bathroom' }
+      ];
+      if (GameState.truth >= 2 && !GameState.flags.hasAmulet) {
+        list.push({ id: 'bed_amulet', label: '拿起平安符', action: 'event_amulet' });
       }
-      // 第 1 輪甦醒後：解鎖公寓主線探索
-      const list = [];
-      if (!GameState.flags.readPrescription) {
-        list.push({
-          id: 'examine_bedside',
-          label: '查看床頭櫃上的藥瓶與日曆',
-          action: 'examine_bedside'
-        });
-      }
-      list.push({
-        id: 'go_corridor',
-        label: '順著地上的濕漉水痕走向走廊',
-        action: 'corridor'
-      });
-      list.push({
-        id: 'try_front_door',
-        label: '嘗試走向玄關，逃離這間公寓',
-        action: 'front_door'
-      });
       return list;
     }
   },
 
-  examine_bedside: {
-    location: '【 臥室床頭櫃 】',
+  // 【事件：平安符】
+  event_amulet: {
+    location: '【 事件：平安符 】',
+    time: '07:00',
+    text: () => `這個小平安符是國小時和父母一起去公廟拿到的，一直被掛在書包上，直到某一天突然消失。\n\n他們都說：平安符消失是幫你擋了一次煞，消了一個災。\n\n現在它又出現了，這次平安符也會保佑自己嗎？`,
+    onEnter: () => {
+      GameState.flags.hasAmulet = true;
+      addItem('amulet');
+    },
+    choices: () => [{ id: 'amulet_back', label: '返回', action: 'bedroom' }]
+  },
+
+  // 【事件：手機】
+  event_phone: {
+    location: '【 事件：手機 】',
+    time: '07:00',
+    text: () => `你打開螢幕，看著手機上刺眼的 7:00 想滑開鎖定螢幕，卻突然跳出輸入密碼的畫面。\n\n輸入了幾組想得到的數字，全都顯示錯誤，你懊惱地撓了撓頭。\n\n「我明明就沒有設定什麼莫名其妙的密碼，難不成是昨晚一時糊塗亂改密碼嗎...？」`,
+    onEnter: () => {
+      addClue('phone_pw');
+    },
+    choices: () => {
+      const list = [];
+      if (GameState.clues.has('wall_text') && GameState.clues.has('mystery_str')) {
+        list.push({ id: 'phone_enter_pw', label: '輸入密碼', action: 'event_password' });
+      }
+      list.push({ id: 'phone_close', label: '關閉手機', action: 'bedroom' });
+      return list;
+    }
+  },
+
+  // 【事件：輸入密碼】
+  event_password: {
+    location: '【 事件：輸入密碼 】',
+    time: '07:00',
+    isPasswordPrompt: true,
+    text: () => `密碼是？\n\n____ (請輸入四位數字)`,
+    choices: () => [{ id: 'pw_back', label: '返回', action: 'bedroom' }]
+  },
+
+  // 【事件：輸入失敗】
+  event_pw_fail: {
+    location: '【 事件：輸入失敗 】',
+    time: '07:00',
+    isPasswordPrompt: true,
+    text: () => `密碼錯誤，請重新再試一次！\n\n____ (請輸入四位數字)`,
+    choices: () => [{ id: 'pw_fail_back', label: '返回臥室', action: 'bedroom' }]
+  },
+
+  // 【事件：輸入成功】
+  event_pw_success: {
+    location: '【 事件：輸入成功 】',
+    time: '07:00',
+    text: () => `螢幕已解鎖！`,
+    choices: () => {
+      const list = [
+        { id: 'open_chat', label: '打開通訊軟體', action: 'event_chat' }
+      ];
+      if (GameState.truth >= 5) {
+        list.push({ id: 'open_rec', label: '打開錄音功能', action: 'event_recording' });
+      }
+      list.push({ id: 'unlock_back', label: '返回', action: 'bedroom' });
+      return list;
+    }
+  },
+
+  // 【事件：聊天紀錄】
+  event_chat: {
+    location: '【 事件：聊天紀錄 】',
+    time: '07:00',
+    text: () => `有來自母親的許多未接來電，以及好友阿成的貼圖洗版。`,
+    choices: () => [
+      { id: 'chat_back', label: '返回', action: 'event_pw_success' },
+      { id: 'chat_close', label: '關閉手機', action: 'bedroom' }
+    ]
+  },
+
+  // 【事件：錄音】
+  event_recording: {
+    location: '【 事件：錄音 】',
+    time: '07:00',
+    text: () => `你打開了錄音軟體，最上方有一條長達43分鐘的錄音。`,
+    onEnter: () => {
+      if (!GameState.flags.recordingOpened) {
+        GameState.flags.recordingOpened = true;
+        increaseTruth(1);
+      }
+    },
+    choices: () => [
+      { id: 'listen_rec', label: '聽錄音', action: 'event_listen_recording' },
+      { id: 'rec_back', label: '返回', action: 'event_pw_success' },
+      { id: 'rec_close', label: '關閉手機', action: 'bedroom' }
+    ]
+  },
+
+  // 聽錄音 → 獲得【手機錄音】
+  event_listen_recording: {
+    location: '【 線索：手機錄音 】',
+    time: '07:00',
+    text: () => `手機裡有一條長達43分鐘的錄音，錄音前段是你的聲音。你的聲音逐漸變得氣息不穩，在兩聲沉悶的撞擊聲後徹底沒了聲音，後面42分鐘只有抽風機默默運轉的噪音，以及隱約的、幾乎聽不到的呼吸聲。`,
+    onEnter: () => {
+      addClue('phone_rec');
+      if (!GameState.flags.recordingListened) {
+        GameState.flags.recordingListened = true;
+        increaseTruth(1);
+      }
+    },
+    choices: () => [
+      { id: 'listen_back', label: '返回', action: 'event_pw_success' },
+      { id: 'listen_close', label: '關閉手機', action: 'bedroom' }
+    ]
+  },
+
+  // 【地點：客廳】（PDF 6）
+  living_room: {
+    location: '【 客廳 】',
     time: '07:00',
     text: () => {
-      return `床頭櫃上散落著幾樣物品：\n\n一瓶空了一半的「重度創傷解離鎮靜劑」，名字寫著「林子衡」。\n旁邊的手撕日曆停在一年前的今天，被紅筆重重圈了起來，邊緣凌亂地寫著一句話：\n\n「是我的錯... 如果那天晚上我沒有鎖上房門，她就不會...」\n\n你握著藥瓶的手不住發抖。記憶的屏障開始出現裂縫。`;
-    },
-    onEnter: () => {
-      if (!GameState.flags.readPrescription) {
-        GameState.flags.readPrescription = true;
-        GameState.inventory.prescription = ItemData.prescription;
-        increaseTruth(15);
+      const t = GameState.truth;
+      if (t >= 7) {
+        return `客廳到處都是紅色的血肉狀物體，地板正在崩裂，空氣中的嗡鳴聲震耳欲聾。\n\n快！快跑去浴室！！`;
+      } else if (t >= 5) {
+        return `電視櫃上的照片貌似變得…很詭異，臉的部分全都被塗黑，其他地方被畫滿了紅色的哭臉標記。\n\n空氣裡總有種嗡鳴聲在迴盪。`;
+      } else if (t >= 3) {
+        return `客廳的燈光不時的閃爍著，無聲的空間充滿壓迫感。\n\n你無法解釋是什麼讓你感到不舒服，只是盡量控制著自己不要輕易反胃。`;
+      } else {
+        return `客廳一如既往的雜亂，你堅稱這是亂中有序，這樣才有家的感覺。似乎沒有什麼和平常不一樣的。\n\n地上落著一雙襪子、電視櫃上的照片、沙發上還放著昨晚忘記收的筆電以及充電線、桌上還有幾罐喝完的咖啡罐和幾疊文件。\n\n昨晚真的很累呢...`;
       }
-    },
-    choices: () => [
-      { id: 'back_bedroom', label: '退回臥室中央', action: 'bedroom_wake' },
-      { id: 'go_corridor', label: '順著水痕前往走廊', action: 'corridor' }
-    ]
-  },
-
-  corridor: {
-    location: '【 走廊與客廳 】',
-    time: '07:01',
-    text: () => {
-      return `走廊的地板積著一層薄薄的冷水，每踩一步都會發出微弱的黏稠水聲。\n右手邊是客廳的舊冰箱，發出低沉的嗡鳴。\n走廊正中央的穿衣鏡上，覆蓋著一塊厚重的黑布。\n走廊的盡頭，浴室的門半掩著，濃稠刺鼻的寒氣與金屬味正從門縫裡不斷溢出。`;
     },
     choices: () => {
       const list = [
+        { id: 'lr_door', label: '走向門口', action: 'event_door' },
         {
-          id: 'fatal_mirror_cloth',
-          label: '揭開黑布，凝視鏡子',
-          action: 'fatal_mirror_cloth',
+          id: 'lr_laptop_fatal',
+          label: '檢查筆電',
+          action: 'death_data',
           isFatal: true,
-          traumaText: '【創傷記憶】你的手指剛碰觸到黑布，那張沒有五官、浮腫發紫的臉龐猛地在腦海中炸開！冰冷的水灌滿咽喉的窒息感讓你劇烈乾嘔，你驚恐地後退甩手，絕不敢再掀開它！'
-        }
+          traumaText: '回憶起上次的經歷，先想辦法讓電腦開啟的時間延長吧。'
+        },
+        {
+          id: 'lr_desk_fatal',
+          label: '觀察桌面',
+          action: 'death_head',
+          isFatal: true,
+          traumaText: '你懼怕同樣的死亡再次發生。如果有東西能帶來安心感的話，或許就有勇氣再嘗試一次了吧。'
+        },
+        { id: 'lr_photo', label: '觀察照片', action: 'event_photo' }
       ];
 
-      if (!GameState.flags.readMirrorNote) {
-        list.push({
-          id: 'examine_mirror_frame',
-          label: '仔細檢查鏡框周圍的紙條',
-          action: 'examine_mirror_frame'
-        });
+      if (GameState.flags.hasAmulet && GameState.seenDeaths.has('death_data')) {
+        list.push({ id: 'lr_charge', label: '幫筆電充電', action: 'event_charge' });
       }
+      if (GameState.flags.hasAmulet && GameState.flags.laptopCharged) {
+        list.push({ id: 'lr_laptop_safe', label: '再次檢查筆電', action: 'event_laptop' });
+      }
+      if (GameState.flags.hasAmulet) {
+        list.push({ id: 'lr_desk_safe', label: '再次觀察桌面', action: 'event_desk_safe' });
+      }
+      list.push({ id: 'lr_back', label: '回到臥室', action: 'bedroom' });
+      return list;
+    }
+  },
 
-      list.push({
-        id: 'fatal_drink_fridge',
-        label: '打開冰箱，喝下一杯發黃的自來水解渴',
-        action: 'fatal_drink_fridge',
+  // 【事件：照片】
+  event_photo: {
+    location: '【 事件：照片 】',
+    time: '07:00',
+    text: () => `左邊的照片裡是你抱著一隻白色的馬爾濟斯快樂的微笑著，照片裡的男孩笑得十分幸福，懷裡的小狗也正對著鏡頭歪頭。\n\n右邊的照片裡是看起來更年長的你躺在咖啡色貴賓犬旁邊，沒有一個人或狗看著鏡頭，這樣的畫面看起來十分平靜。\n\n真想變年輕呢，回到那個更輕鬆的童年時刻。`,
+    choices: () => [{ id: 'photo_end', label: '結束觀察', action: 'living_room' }]
+  },
+
+  // 【事件：門口】
+  event_door: {
+    location: '【 事件：門口 】',
+    time: '07:00',
+    text: () => `個人套房的門口，一直以來都盡責的守著門內的平靜。\n\n儘管個人套房不如家，但也算得上是合格的避風港。`,
+    choices: () => [
+      {
+        id: 'door_open_fatal',
+        label: '打開大門',
+        action: 'death_no_escape',
         isFatal: true,
-        traumaText: '【創傷記憶】胃部瞬間絞痛，喉嚨彷彿被帶刺的黑髮割爛。記憶深處那股吞下發臭死水與黑血的劇痛讓你死死按住腹部，你絕對不要再喝那杯水。'
-      });
-
-      if (!GameState.flags.checkedFridge) {
-        list.push({
-          id: 'check_fridge_note',
-          label: '檢查冰箱門上貼著的便利貼',
-          action: 'check_fridge_note'
-        });
-      }
-
-      list.push({
-        id: 'enter_bathroom',
-        label: '深吸一口氣，推開浴室的門',
-        action: 'bathroom_door'
-      });
-
-      list.push({
-        id: 'back_bedroom',
-        label: '退回臥室',
-        action: 'bedroom_wake'
-      });
-
-      return list;
-    }
+        traumaText: '不可以打開不可以打開不可以不可以不可以不可以！！！！！'
+      },
+      { id: 'door_back', label: '返回客廳', action: 'living_room' }
+    ]
   },
 
-  examine_mirror_frame: {
-    location: '【 走廊鏡框 】',
-    time: '07:01',
+  // 【事件：充電】
+  event_charge: {
+    location: '【 事件：充電 】',
+    time: '07:00',
+    text: () => `你抓緊手中的平安符，再次朝著筆電走去，你把一旁充電線的插頭放入插座，筆電的電量在緩慢增加中。`,
+    onEnter: () => {
+      GameState.flags.laptopCharged = true;
+    },
+    choices: () => [
+      { id: 'charge_open', label: '打開筆電', action: 'event_laptop' },
+      { id: 'charge_back', label: '返回', action: 'living_room' }
+    ]
+  },
+
+  // 【事件：筆電】
+  event_laptop: {
+    location: '【 事件：筆電 】',
+    time: '07:00',
+    text: () => `你抓緊手中的平安符，再次朝著筆電走去，又被吸入了筆電中，但這次沒有陷入虛無。\n\n你忐忑地解鎖螢幕，曾經在桌面上的東西都消失了，只剩下一個寫著ROAD的文字檔案。`,
+    choices: () => [
+      { id: 'laptop_file', label: '打開檔案', action: 'event_road_file' },
+      { id: 'laptop_close', label: '關閉筆電', action: 'living_room' }
+    ]
+  },
+
+  // 【事件：檔案】
+  event_road_file: {
+    location: '【 事件：檔案 】',
+    time: '07:00',
+    text: () => `你打開了名為ROAD的檔案，一片白茫茫中有十分微小的黑色。你把他選取後放大，看到了「fu06xu;3jo4au4a83g412」的字串。\n\n會是什麼意思呢？`,
+    onEnter: () => {
+      addClue('mystery_str');
+      if (!GameState.flags.roadFileDone) {
+        GameState.flags.roadFileDone = true;
+        increaseTruth(1);
+      }
+    },
+    choices: () => [{ id: 'file_end', label: '結束觀察', action: 'living_room' }]
+  },
+
+  // 【事件：企劃書與咖啡罐】
+  event_desk_safe: {
+    location: '【 事件：企劃書與咖啡罐 】',
+    time: '07:00',
+    text: () => `你再次向著桌面走去，手裡的平安符在隱隱發燙。這次沒有發生任何事情，你還活著。\n\n桌上的企劃書寫著「聖誕快閃活動」、「產品行銷方案」等等，咖啡罐全都是空的。不知道為什麼，聞到咖啡的味道讓你感到有些反胃。`,
+    onEnter: () => {
+      if (!GameState.flags.deskSafeDone) {
+        GameState.flags.deskSafeDone = true;
+        increaseTruth(1);
+      }
+    },
+    choices: () => [{ id: 'desk_end', label: '結束觀察', action: 'living_room' }]
+  },
+
+  // 【地點：廚房】（PDF 7）
+  kitchen: {
+    location: '【 廚房 】',
+    time: '07:00',
     text: () => {
-      return `黑布的邊緣貼著泛黃的膠帶，上面是一張你自己筆跡的字條：\n\n「不要把布拿開。鏡子裡那具行屍走肉不是你，那只是害死她的兇手。」\n\n字條下方黏著一張發霉的處方籤存根：「重度憂鬱症與幻聽治療方案」。\n你腦海中閃過一聲悽厲的哭喊，但隨即被水滴聲掩蓋。`;
+      if (GameState.truth >= 7) {
+        return `原本屬於廚房的空間變成一片虛空，空氣中的嗡鳴震耳欲聾。\n\n快！快跑去浴室！！`;
+      } else {
+        return `灶台上有一個鍋子，除此之外所有用具都被妥善收納，整齊的像是完全沒有被使用過。`;
+      }
+    },
+    choices: () => [
+      { id: 'kit_pot', label: '觀察鍋子', action: 'event_pot' },
+      { id: 'kit_back', label: '回到臥室', action: 'bedroom' }
+    ]
+  },
+
+  // 【事件：鍋子】
+  event_pot: {
+    location: '【 事件：鍋子 】',
+    time: '07:00',
+    text: () => `你走近看了眼鍋子裡，看起來是一鍋蛋花湯，雖然冷掉了，但聞起來依舊美味，要嘗一口嗎？`,
+    choices: () => [
+      {
+        id: 'pot_drink_fatal',
+        label: '嘗一口蛋花湯',
+        action: 'death_soup',
+        isFatal: true,
+        traumaText: '一看見蛋花湯你的胃就開始翻江倒海，想起穿腸破肚的經驗，你發誓絕對不會再喝一滴。'
+      },
+      { id: 'pot_back', label: '返回廚房', action: 'kitchen' }
+    ]
+  },
+
+  // 【地點：浴室】（PDF 8）
+  bathroom: {
+    location: '【 浴室 】',
+    time: '07:00',
+    text: () => {
+      const t = GameState.truth;
+      if (t >= 7) {
+        return `這裡是一切的來源，越靠近浴室內低鳴聲越大。\n\n你，真的準備好踏入浴室了嗎？`;
+      } else if (t >= 5) {
+        return `浴室的門不知道什麼時候被打開了，門把沒有被破壞的痕跡，他就只是這樣憑空被打開了。`;
+      } else if (t >= 3) {
+        return `門鎖貌似有鬆動的跡象，但還是無法開啟。\n\n裡面有股淡淡的怪味飄散出來。`;
+      } else if (t >= 1) {
+        return `浴室內好像有一點聲音，不知道是錯覺還是什麼，你總覺得一靠近浴室就頭痛。`;
+      } else {
+        return `你轉動浴室的門把，但門紋絲不動，看起來是從裡面鎖起來了。\n\n「昨晚洗澡還順手鎖門了嗎？我沒有浴室門的鑰匙啊……」\n\n房東安裝的鎖內側是旋鈕，但外側需要鑰匙才能開，但你早弄丟了鑰匙。\n\n可惡，沒想過會發生這種狀況…早知道當初就跟房東再要一把鑰匙了。`;
+      }
     },
     onEnter: () => {
-      if (!GameState.flags.readMirrorNote) {
-        GameState.flags.readMirrorNote = true;
-        increaseTruth(15);
+      if (GameState.truth >= 1) {
+        addClue('bath_clue');
       }
-    },
-    choices: () => [
-      { id: 'back_corridor', label: '回到走廊', action: 'corridor' }
-    ]
-  },
-
-  check_fridge_note: {
-    location: '【 客廳舊冰箱 】',
-    time: '07:01',
-    text: () => {
-      return `冰箱冷藏室裡空無一物，只有幾隻死去的飛蛾與一盒融化發黑的櫻桃雪糕。\n門上貼著一張便條：\n\n「子衡，今天是你答應帶我去看海的日子。如果你今天又把房門反鎖，我就真的不知道該怎麼辦了...」\n落款是娟秀的字跡：「語萱」。\n\n這名字像重錘砸在心頭，你感到胃部一陣冰涼翻騰。`;
-    },
-    onEnter: () => {
-      if (!GameState.flags.checkedFridge) {
-        GameState.flags.checkedFridge = true;
-        increaseTruth(10);
-      }
-    },
-    choices: () => [
-      { id: 'back_corridor', label: '回到走廊', action: 'corridor' }
-    ]
-  },
-
-  front_door: {
-    location: '【 玄關大門 】',
-    time: '07:01',
-    text: () => {
-      if (GameState.truth < 70) {
-        return `玄關鐵門被三道沉重的鐵鍊死死纏繞，鎖孔全被暗紅色的乾涸凝塊封死。\n門縫底下，冰冷的冷水正源源不絕地向室內倒灌。\n\n「你想逃到哪裡去？」\n身後空蕩蕩的走廊彷彿傳來一聲幽幽的呢喃。\n你轉身看著走廊，水流深處只有那間半掩的浴室。你無路可逃。`;
-      } else {
-        return `你看著這扇被鐵鍊封死的門。\n現在的你已經逐漸看清——這不是被封死的門，而是你封閉了一整年的心智。\n門外不是生路，唯有走進那間浴室，直面這場惡夢的核心，這一切才會真正結束。`;
-      }
-    },
-    choices: () => [
-      { id: 'force_escape', label: '不管一切，瘋狂撞擊鐵門試圖逃出公寓', action: 'ending_escape' },
-      { id: 'back_corridor_from_door', label: '轉身回到走廊，走向浴室', action: 'corridor' }
-    ]
-  },
-
-  bathroom_door: {
-    location: '【 浴室門口 】',
-    time: '07:02',
-    text: () => {
-      return `你推開了半掩的木門。鉸鏈發出刺耳的尖叫。\n\n浴室裡白霧蒸騰，但那不是溫暖的熱氣，而是刺骨冰冷的白色死寂寒霧。\n地磚上覆蓋著一層黏滑的黑色污垢與幾縷長髮。\n中央的白瓷浴缸被半透明的浴簾遮蔽著，裡面注滿了深不見底的暗色水流。\n水龍頭「滴... 答...」有節奏地敲擊著浴缸內壁。`;
-    },
-    choices: () => [
-      { id: 'check_sink', label: '靠近洗手台與鏡櫃', action: 'sink_area' },
-      { id: 'approach_bathtub', label: '走向浴缸，凝視那道半透明浴簾', action: 'bathtub_area' },
-      { id: 'back_corridor_from_bath', label: '退回走廊喘口氣', action: 'corridor' }
-    ]
-  },
-
-  sink_area: {
-    location: '【 浴室洗手台 】',
-    time: '07:02',
-    text: () => {
-      let desc = `洗手台上凝結著厚重水霧，鏡子一片白茫茫。\n水槽的排水孔深處，隱隱卡著一團糾纏的黑色長髮。`;
-      if (GameState.flags.cabinetUnlocked) {
-        desc += `\n上方的鏡櫃已經打開，裡面放著那捲錄音帶。`;
-      } else {
-        desc += `\n上方帶鏡子的儲物櫃上了小鎖，鎖孔呈現黃銅色。`;
-      }
-      return desc;
     },
     choices: () => {
-      const list = [
-        {
-          id: 'fatal_drain_pull',
-          label: '伸手用力去扯排水孔裡卡住的長髮',
-          action: 'fatal_drain_pull',
-          isFatal: true,
-          traumaText: '【創傷記憶】長髮深處藏著剃刀與尖銳鐵絲！指尖被割裂、鮮血如泉湧，而那團黑髮像有生命般反纏住手腕將你拖向排水深處... 你的雙手劇烈發抖，絕不再碰那團黑髮。'
-        }
-      ];
-
-      if (!GameState.flags.hasKey) {
-        list.push({
-          id: 'careful_drain',
-          label: '用旁邊的小鑷子小心夾取排水孔裡的異物',
-          action: 'careful_drain'
-        });
+      const list = [{ id: 'bath_back', label: '回到臥室', action: 'bedroom' }];
+      if (GameState.truth >= 3) {
+        list.push({ id: 'bath_listen', label: '聆聽浴室裡的聲音', action: 'event_bath_sound' });
       }
-
-      if (GameState.flags.hasTowel && !GameState.flags.wipedMirror) {
-        list.push({
-          id: 'wipe_mirror',
-          label: '用乾毛巾擦拭起霧的鏡子',
-          action: 'wipe_mirror'
-        });
-      } else if (!GameState.flags.wipedMirror) {
-        list.push({
-          id: 'try_wipe_mirror_hand',
-          label: '用手掌抹去鏡面上的霧氣',
-          action: 'try_wipe_mirror_hand'
-        });
+      if (GameState.truth >= 7) {
+        list.push({ id: 'bath_enter', label: '踏入浴室', action: 'event_enter_bath' });
+        list.push({ id: 'bath_refuse', label: '不踏入浴室', action: 'ending_bad' });
       }
-
-      if (GameState.flags.hasKey && !GameState.flags.cabinetUnlocked) {
-        list.push({
-          id: 'unlock_cabinet',
-          label: '用黃銅鑰匙打開洗手台鏡櫃',
-          action: 'unlock_cabinet'
-        });
-      }
-
-      if (GameState.flags.hasTape && !GameState.flags.playedTape) {
-        list.push({
-          id: 'play_tape',
-          label: '將錄音帶放入台面的錄音機中按下播放',
-          action: 'play_tape'
-        });
-      }
-
-      list.push({
-        id: 'back_bath_center',
-        label: '退回浴室中央',
-        action: 'bathroom_door'
-      });
-
       return list;
     }
   },
 
-  careful_drain: {
-    location: '【 浴室洗手台 】',
-    time: '07:02',
-    text: () => {
-      return `你屏住呼吸，小心翼翼地用鑷子撥開長髮。\n在排水管卡槽處，夾出了一把帶水垢的【黃銅小鑰匙】！\n鑰匙柄上刻著鏡櫃的標記。你將它緊緊握在手心。`;
-    },
+  // 【事件：浴室聲響】
+  event_bath_sound: {
+    location: '【 事件：浴室聲響 】',
+    time: '07:00',
+    text: () => `你趴在浴室的門上，仔細聆聽著浴室裡的聲音。你閉上眼睛，同時忍不住閉氣，專注在安靜的浴室內那一點點的低鳴聲。那是規律的、不停運轉的聲音，聽起來就像是……抽風機的聲音。`,
     onEnter: () => {
-      GameState.flags.hasKey = true;
-      GameState.inventory.key = ItemData.key;
-    },
-    choices: () => [
-      { id: 'back_sink', label: '繼續留在洗手台前', action: 'sink_area' }
-    ]
-  },
-
-  try_wipe_mirror_hand: {
-    location: '【 浴室鏡面 】',
-    time: '07:02',
-    text: () => {
-      return `你試圖用手掌擦拭鏡子，但潮濕的霧氣很快又重新凝結。\n鏡面深處隱隱約約有血紅色的筆劃在跳動，但光靠濕冷的手掌根本擦不乾淨。\n你可能需要一條乾燥的毛巾。`;
-    },
-    choices: () => [
-      { id: 'back_sink', label: '回到洗手台', action: 'sink_area' }
-    ]
-  },
-
-  wipe_mirror: {
-    location: '【 浴室鏡面 】',
-    time: '07:03',
-    text: () => {
-      return `你拿出那條乾燥潔白的毛巾，用力抹去鏡面上的厚厚霧氣。\n\n水氣被吸乾的瞬間，鏡面上赫然顯現出數道從鏡面內部抓刻出的血紅指甲印與凌亂字跡：\n\n「林子衡，那天晚上我在浴缸裡滑倒昏迷時...」\n「你就在門外，你聽見了水聲，但你只是戴上耳機吞下藥片。」\n「你任由水漫過我的頭頂。」\n\n鏡子裡的倒影不是別人，正是你那張慘白、布滿淚痕與罪孽的面孔。`;
-    },
-    onEnter: () => {
-      GameState.flags.wipedMirror = true;
-      increaseTruth(20);
-    },
-    choices: () => [
-      { id: 'back_sink', label: '壓抑住劇烈的心跳，回到洗手台', action: 'sink_area' }
-    ]
-  },
-
-  unlock_cabinet: {
-    location: '【 浴室鏡櫃內部 】',
-    time: '07:03',
-    text: () => {
-      return `黃銅鑰匙順利插進鎖孔，「喀嗒」一聲，鏡櫃彈開了。\n\n櫃子裡整齊疊放著一條乾燥的【乾淨白毛巾】。\n毛巾下方，壓著一捲手寫標籤為「2025.11.07 雨夜」的【卡式錄音帶】。\n洗手台角落正好擺著一台老舊的卡帶播放機。`;
-    },
-    onEnter: () => {
-      GameState.flags.cabinetUnlocked = true;
-      GameState.flags.hasTowel = true;
-      GameState.flags.hasTape = true;
-      GameState.inventory.towel = ItemData.towel;
-      GameState.inventory.tape = ItemData.tape;
-    },
-    choices: () => [
-      { id: 'back_sink', label: '關上櫃門，留在洗手台', action: 'sink_area' }
-    ]
-  },
-
-  play_tape: {
-    location: '【 播放錄音帶 】',
-    time: '07:03',
-    text: () => {
-      return `按下播放鍵，磁帶發出「喀嚓」轉動聲，伴隨著嘈雜的暴雨聲響：\n\n『錄音：...林子衡！開門啊！我們好好談談好嗎？你不要每次吵架就反鎖房間！』\n『（重重的敲門聲，夾雜著急促的喘息）』\n『錄音：...算了。我去洗個澡。你冷靜一下吧。』\n『（水龍頭放水的嘩嘩聲... 幾分鐘後，傳來一聲劇烈的滑倒重擊巨響「咚！」伴隨水花四濺）』\n『錄音：...救... 咕嚕... 子... 衡...（虛弱的水聲與微弱的指甲抓撓磁磚聲）』\n『錄音：...（水流滿溢漫出浴缸的持續滴落聲，整整維持了四十分鐘，直到錄音結束）』\n\n錄音機停了。\n你的眼淚砸在手背上，冰涼徹骨。那不是都市傳說，那是你逃避了一年的謀殺——因冷漠與懦弱而鑄成的不作為之罪。`;
-    },
-    onEnter: () => {
-      GameState.flags.playedTape = true;
-      increaseTruth(20);
-    },
-    choices: () => [
-      { id: 'back_sink', label: '放下錄音機，回到洗手台', action: 'sink_area' },
-      { id: 'go_tub_direct', label: '走向那座注滿水的浴缸', action: 'bathtub_area' }
-    ]
-  },
-
-  bathtub_area: {
-    location: '【 浴缸前 】',
-    time: '07:04',
-    text: () => {
-      let desc = `你站在深褐色的白瓷浴缸旁。\n水面平靜得像一面黑色的鏡子，倒映著你模糊不清的身影。\n深冷的水面下，似乎沉著什麼沉甸甸的東西。\n水塞的鐵鏈正垂在浴缸的外沿。`;
-      if (GameState.flags.drainedTub) {
-        desc = `浴缸內深黑的冰水已經全部排乾。\n在乾涸的水漬正中央，靜靜躺著一本浸濕的速寫本與一張泛黃的照片。`;
+      addClue('exhaust_fan');
+      if (!GameState.flags.bathSoundDone) {
+        GameState.flags.bathSoundDone = true;
+        increaseTruth(1);
       }
-      return desc;
     },
-    choices: () => {
-      const list = [];
-
-      if (!GameState.flags.drainedTub) {
-        list.push({
-          id: 'fatal_rip_curtain',
-          label: '猛然伸手，粗暴扯開整面浴簾！',
-          action: 'fatal_rip_curtain',
-          isFatal: true,
-          traumaText: '【創傷記憶】浴簾扯開的瞬間，一雙毫無血色的浮腫雙手猛然從黑水裡破水而出，狠狠卡住你的脖頸將你硬拖進無底的冰水！你驚恐地縮回雙手狂退數步，大口喘息，絕不再去盲目扯它！'
-        });
-
-        list.push({
-          id: 'pull_chain',
-          label: '伸手拉起浴缸外沿垂掛的排水鐵鏈，拔開排水塞',
-          action: 'pull_chain'
-        });
-      } else {
-        list.push({
-          id: 'examine_photo',
-          label: '走進浴缸，撿起底部的照片與速寫本',
-          action: 'examine_photo'
-        });
-
-        if (GameState.truth >= 70) {
-          list.push({
-            id: 'true_confession',
-            label: '【浴逝・釋懷】將白毛巾輕輕蓋在照片上，跪在浴缸前真誠懺悔與道別',
-            action: 'ending_true'
-          });
-        }
-
-        list.push({
-          id: 'drown_choice',
-          label: '【沉溺】躺進冰冷的浴缸中，閉上雙眼迎接無盡的自責',
-          action: 'ending_drown'
-        });
-      }
-
-      list.push({
-        id: 'back_bath_door',
-        label: '退回浴室門口',
-        action: 'bathroom_door'
-      });
-
-      return list;
-    }
+    choices: () => [{ id: 'sound_back', label: '返回', action: 'bathroom' }]
   },
 
-  pull_chain: {
-    location: '【 浴缸排水 】',
-    time: '07:04',
-    text: () => {
-      return `「嘩啦啦——」\n\n你用盡力氣拉起排水鐵鏈，水塞被拔出。\n深黑冰冷的水流開始化作巨大的漩渦，伴隨著刺耳的嗚咽聲向排水孔奔流。\n水位急劇下降。\n水面下沒有水鬼，沒有怪物的骨骸。\n只有一本封皮泡爛的速寫本，以及一張被水浸透的拍立得照片。\n\n水流排乾了，滴水聲也隨之變得微弱。`;
-    },
-    onEnter: () => {
-      GameState.flags.drainedTub = true;
-      increaseTruth(20);
-    },
-    choices: () => [
-      { id: 'stay_tub', label: '凝視排水後的浴缸底部', action: 'bathtub_area' }
-    ]
-  },
-
-  examine_photo: {
-    location: '【 浴缸深處的遺物 】',
-    time: '07:05',
-    text: () => {
-      return `你顫抖著伸出雙手，從冰涼的磁磚上撿起那張照片。\n\n照片裡，語萱站在向日葵花田前，笑得那樣溫柔。\n速寫本的第一頁，是她手繪的你們未來的家。\n最後一頁，是她那晚在浴缸前留下的最後草稿：\n\n「子衡，我知道你生病了，我知道你活在痛苦的枷鎖裡。\n我從未怪過你反鎖的門，我只是遺憾... 我沒能陪你一起看見明天的朝陽。」\n\n字跡被淚水模糊。你所有的藉口、所有的防禦機制，在這一刻被徹底擊得粉碎。`;
-    },
-    onEnter: () => {
-      GameState.flags.inspectedPhoto = true;
-      GameState.inventory.photo = ItemData.photo;
-      increaseTruth(10);
-    },
-    choices: () => [
-      { id: 'stay_tub', label: '深吸一口氣，做出你最後的決定', action: 'bathtub_area' }
-    ]
+  // 【事件：踏入浴室】
+  event_enter_bath: {
+    location: '【 事件：踏入浴室 】',
+    time: '07:00',
+    text: () => `你鼓起勇氣，再次踏入了浴室裡。一切的真相都在這裡。`,
+    choices: () => [{ id: 'look_down', label: '向下看', action: 'ending_true' }]
   }
 };
 
 /* =====================================================================
-   4. 死亡文本與結局資料
+   6. 結局與《林如安的故事》完整分頁文本（完全對齊 PDF & PDF (9)）
    ===================================================================== */
-const Deaths = {
-  fatal_init_toilet: {
-    title: '【 死因：受詛之地 】',
-    desc: '你急匆匆衝進廁所擰開水龍頭洗臉，噴湧而出的卻是冰冷發黑的腥臭不明液體！還來不及做出反應，鏡子深處迸發出無數雙冰冷的手，纏繞住了全身，將你整個人拖進了溢滿黑水的洗手台深處...\n\n死因：毫無防備地闖入了受詛之地。'
-  },
-  fatal_init_rush: {
-    title: '【 死因：門外虛空 】',
-    desc: '你二話不說拿起背包就打開門，外面卻彷彿虛空一般一片漆黑。剛想關上門，身後突然一股推力，將你一把推入萬丈深淵。你在無盡的下墜中逐漸閉上眼，停止呼吸，身體變得冰冷，意識開始出走...\n\n死因：意外墜落門外的虛空。'
-  },
-  fatal_init_slow: {
-    title: '【 死因：融於地面 】',
-    desc: '「反正都要來不及了，不如就慢慢準備，到時候再買自由座就好了。」你這麼想著，慢悠悠地下床，卻驚見地面化作無數眼睛，踩在上面還黏膩膩的。剛想邁出腳步就發現動彈不得，身體從腳跟開始緩慢溶解，與地面融合，直到一根髮絲都不留...\n\n死因：和受汙染的地板融為一體。'
-  },
-  fatal_mirror_cloth: {
-    title: '【 死因：鏡面絞殺 】',
-    desc: '黑布扯下的剎那，鏡中沒有你的倒影，只有一隻從水銀後探出的腐爛手臂！它猛然掐住你的氣管，將你的脖子狠狠扯斷在鏡框邊緣...\n\n死因：你直視了最不敢面對的罪孽，被幻覺撕碎。'
-  },
-  fatal_drink_fridge: {
-    title: '【 死因：毒水窒息 】',
-    desc: '冰涼的水流滑入喉嚨，瞬間化作黏稠發臭的黑血與毛髮！粗糙的髮絲在胃裡瘋狂生長，刺穿了你的內臟與食道，你咳著血沫倒在血泊中...\n\n死因：吞飲了被死意腐化的毒液。'
-  },
-  fatal_drain_pull: {
-    title: '【 死因：放血沉溺 】',
-    desc: '纏在長髮裡的生鏽刮鬍刀片深深割開了你的腕動脈！噴湧的動脈血引來了水管深處的貪婪黑影，無數股濕髮像水蛇般死死將你拖向排水管道...\n\n死因：魯莽碰觸了死者的傷痛。'
-  },
-  fatal_rip_curtain: {
-    title: '【 死因：深淵溺斃 】',
-    desc: '浴簾被扯落的瞬間，無窮無盡的冰冷海水從浴缸中席捲而出！一具浮腫蒼白的身軀死死抱住了你，將你拖入不見天日的無底寒淵，肺部被冰水徹底撕裂...\n\n死因：以恐懼與粗暴侵犯了往生者的安寧。'
-  }
-};
-
 const Endings = {
-  escape: {
-    tag: 'ENDING A —— 逃避之囚',
-    title: '【 永 無 止 境 的 牢 籠 】',
-    desc: `你用盡全身力氣撞開了玄關的鐵門，跌跌撞撞地逃到了無人的街道上。\n\n然而，外面的天空依然是死寂的深灰，路上空無一人。\n每當你停下腳步，耳邊依然準時響起清脆的「滴... 答... 滴... 答...」。\n你永遠逃不出這間公寓，因為這座浴室根本不在現實裡——它就建在你那座因逃避而徹底崩潰的腦海深處。\n\n你的一生，將永遠在 07:00 與愧疚的追逐中度過。`
-  },
-  drown: {
-    tag: 'ENDING B —— 沉溺自戮',
-    title: '【 永 恆 的 冰 水 墓 穴 】',
-    desc: `你爬進了冰冷刺骨的浴缸，將身體完全浸泡在水漬與回憶之中。\n\n「這樣... 我們就扯平了吧？」你痛苦地閉上雙眼。\n你放棄了解救自己，選擇將靈魂永遠獻祭給這座潮濕的浴室。\n水流再次慢慢淹沒了你的口鼻，帶走最後一絲溫熱。\n07:00 的鬧鐘，將永遠不再停歇地敲擊這具空殼。`
+  bad: {
+    tag: 'BAD ENDING —— 壞結局',
+    title: '【壞結局：無盡輪迴】',
+    desc: `你在最後的關頭選擇了退縮，四周的不詳壟罩著你。\n你再次被迫陷入輪迴，不停的死亡後重生，以此往復，直到你鼓起勇氣打開通往真相之門的時候才能再次獲得自由……`
   },
   true: {
-    tag: 'TRUE ENDING —— 浴逝・破曉釋懷',
-    title: '【 浴 逝 ・ 晨 光 初 霽 】',
-    desc: `你沒有逃，也沒有選擇盲目尋死。\n你跪在浴缸前，將那條柔軟潔白的毛巾覆蓋在她的遺物上。\n\n「對不起，語萱... 我懦弱地逃了一整年，把自己的過錯偽裝成厲鬼來折磨自己。」\n「但我現在記起來了，我也會好好活下去... 連同妳的那份。」\n\n話音落下的瞬間，浴室裡那刺鼻的鐵鏽味與冷霧如同晨霜般悄然散去。\n水龍頭「喀」的一聲，徹底關緊了。\n\n高窗外，早晨 07:06 的第一道金色朝陽灑進了浴室，照亮了乾淨的白瓷與那張燦爛的向日葵照片。\n\n浴室已成「浴逝」。逝者已矣，生者如斯。\n你站起身，推開房門，走向了真正迎來陽光的清晨。`
+    tag: 'TRUE ENDING —— 真結局',
+    title: '【真結局：真相】',
+    desc: `你看見了自己的屍體臥倒在浴室地磚上，空氣裡有股淡淡的臭味，上方的抽風機還在運轉著。\n\n暖黃的燈光映照著冰涼的屍體，紅褐色的乾涸血液閃著光。你感覺自己的身體開始慢慢的消逝……\n\n【是否閱讀林如安的故事？】`
   }
 };
 
+const LinRuanStoryPages = [
+  // 第 1 頁：自我介紹、聖誕前夕的忙碌與最後的工作（PDF 9, p.1-p.3）
+  {
+    title: '【林如安的故事（1 / 4）】',
+    text: `我是林如安，男性，今年32，單身，職業是行銷企劃。\n如果要我簡單自我介紹的話，應該會是這樣的。\n\n自從大學畢業後，我就在北部租了房開始工作，很偶爾才回家一趟。今年父親檢查出胃癌，年邁的母親也不好隨時照顧他，身為獨生子的我打算做完今年就回南部，隨便找個離家近的工作方便照顧兩老。\n\n「媽，我聖誕節當天早上回去。不用接我，天氣這麼冷，你們在家裡就好了。」電話裡的母親說著要提早到高鐵站等，我趕忙拒絕對方。\n\n「好，有。我有在好好吃飯。」桌上的筆電跳著公司發過來的信件，叮咚叮咚的通知聲響了好幾下。\n\n「你也早點睡，晚安。」掛掉視訊電話後，我又打開新的一罐咖啡，對著信件裡的要求在企劃書上塗改。\n\n在寒冷的12月裡，宣告的是一年的結束，也是新年的開始。成堆的企劃案被送到手裡，有突然的聖誕節快閃活動想法、年底要推出的新產品、明年的行銷方案、客戶的反饋報告，還有各大品牌的合作通知等等。\n\n12月對於我來說是一年中最繁忙的時刻，尤其今年還要在辭職前做好工作和交接準備，要觀望家附近的工作。要說有多忙呢，幾乎每天都只能睡3個小時左右的時間，也不一定有空檔可以吃飯，近幾天感覺到身體的疲勞感快把我壓垮了。\n\n但我不能停下，這樣才能及時做好所有事情，想想回家後幾個月的空閒時間，雖然不是什麼都不用做，但在那個時候就可以休息了。\n\n離聖誕節越接近的時候其實越清閒，事情都差不多做了結尾。該處理的方案減少了，能休息的時間自然也多了起來。終於可以稍微多睡一點，飯吃多一點了。\n\n「如安呀，這邊突然又有一個企劃說不滿意，希望能在平安夜之前改好，新的組長也還不熟悉這個，能不能麻煩你......」上司拿著資料夾，有點不好意思地看著我。\n\n「我會努力看看。」我也不好推託，想著要改的地方不多便接下了。\n\n沒想到這會是造成悲劇的重要節點。\n\n12/25 00:00\n注意到時間的當下，我剛和客戶聯絡完，對方覺得大方向都很好，但還是有細節希望能夠修正，同意再給我一點時間。\n\n等到對方終於點頭滿意時，分針已經默默轉了一圈半了。等我收拾好東西回到家裡時，也接近半夜3點了。\n\n肚子發出抗議，晚餐因為沒時間所以沒有吃，現在胃裡只有為了撐起精神灌下的咖啡液體，以及一些應付肚子的餅乾。`
+  },
+  // 第 2 頁：最後的浴室意外（PDF 9, p.3-p.4）
+  {
+    title: '【林如安的故事（2 / 4）】',
+    text: `腦袋也傳來陣痛，疲憊的身體和咖啡因勾起的精神在打架，我拖著無力的身軀勉強打開門進了屋子裡。\n\n胡亂丟下襪子和包包，我逕直走進廚房想吃點什麼。家裡的冰箱沒有食物，我只好又走回客廳吃下止痛藥，試圖以此壓下身體傳來的各種不適。\n\n打開被丟在沙發上的筆電，確認沒有任何工作消息後將筆電關機並插上充電線，隨後看向桌上的凌亂。看著疊成好幾堆的企劃書和沒有收拾的空罐，現在的我實在是沒有心力可以整理，於是只是這樣看著發呆，沒多久後便走去浴室裡想洗澡。\n\n盤算著洗好澡後還有多久可以睡，溫熱的水沒過我的胸口，我差點要昏睡在水蒸氣中。\n\n把睏意努力甩出頭腦後，我站起身放水，擦乾身體後穿上衣服。拿起手機打開錄音，打算先練習明早要傳給爸媽什麼語音訊息。\n\n突然間，眼前一黑，雙腿一時沒了力，我慌亂地伸出手摸索著支撐點。\n\n腳底的地板一片濕滑，在我身形不穩的時候，腳下一滑……\n\n「咚！咚。」沉悶的聲響傳來，後腦傳來鈍痛，我好像撞到了浴缸的邊緣。\n\n身體動不了，手機的錄音還開著，浴缸裡的水放乾了，頭底下漸漸有溫熱液體流出。\n\n磁磚慢慢被染紅，模糊的視線被浴室的燈光亮的更看不清。四周一片寂靜，張了張嘴也沒力氣發出聲音，只聽得到抽風機運轉的低鳴。\n\n我還沒吃飽呢，也還沒回家，爸媽該怎麼辦呢。會有人發現我死掉的吧，會嗎？一個人死掉好可憐。咖啡跟Ruby都還在家裡等我，對不起啊，是哥哥的錯，哥哥要先離開你們了。\n\n好想睡覺……早知道就早點辭職了，如果我在11月以前就辭職的話，就不用這麼辛苦了。不用每天熬夜，不用每天餓肚子，不用每天要死要活的……\n\n眼眶內濕潤了不少，些許淚滴流了下來。好痛。\n\n現在幾點了？動不了，不知道。我差不多要睡著了……\n\n爸媽，對不起，我來不及回家了。\n\n我愛你們……\n\n我闔上了沉重的眼皮。`
+  },
+  // 第 3 頁：父母的等待與阿成的尋找（PDF 9, p.4-p.6）
+  {
+    title: '【林如安的故事（3 / 4）】',
+    text: `「小安還沒回來嗎？」媽媽再次拿起了手機，看著聊天室裡幾通無回應的電話紀錄。\n\n「如安可能又突然要加班了，先不要打擾他吧。」爸爸拍著老伴的肩膀安慰。\n\n「這也不是他第一次這樣了，你知道他的。」男人低聲說著，不知道是說給對方還是自己聽的，接著又回到了電視機前坐著。\n\n「阿成，麻煩你幫我注意一下小安。跟他說來不及回家沒關係，要照顧好自己。」女人再次打了電話，這次是打給兒子最好的朋友，拜託著對方。\n\n暖光照亮只有兩人的客廳，桌上的剩菜被包起。\n\n聖誕節的夜晚，他們沒有等來掛念的人。\n\n——\n\n「沒問題的阿姨，我會看看林如安那傢伙的！不用客氣，包在我身上。」掛完電話後，我拿起手機向林如安發送一堆訊息。\n\n貼圖洗禮完沒有得到回應，正常。這人常常工作到太專注直接忽視外在的一切。\n\n：看到訊息回一下，不然我要改成打電話咯\n：啊！你還是先回阿姨吧，他們很擔心你\n\n還記得幾天前對方和自己抱怨聖誕節都要到了自己卻還沒能好好休息，還有客戶突然要修改很多東西巴拉巴拉。每天都在勸好友辭職，也是真的希望他能過好生活。\n\n：阿姨，我有傳訊息給他了，很久沒回的話我再去他的套房找他。\n\n我轉頭在電子郵件裡尋找林如安的工作用信箱，之前好像有發給他一些東西過。要是他真的出了什麼事情的話，用工作信箱最好確認了！不管再怎麼忙，工作信箱只要有動靜他就一定會回覆，最快可以秒讀秒回，最久半天內也會有回音。也只有這種時候會對他工作狂的性子感到慶幸……\n\n12/27\n昨晚夢到了林如安，他張著眼睛躺在地板上，嘴裡咕噥著不知道說什麼。\n\n工作信箱沒有回覆，訊息也都沒有已讀。\n\n你到底出了什麼事啊林如安……\n\n抵達套房門口的時候我的心臟都快跳到喉嚨了。敲了敲門果然沒有人應，現在正在等待警察到場。\n\n當我們破門而入的時候，現場並沒有什麼聞到臭味。房間也都好好的，沒有什麼可能遭遇襲擊的痕跡。\n\n我不停的呼喚林如安的名字，臥室、客廳、廚房，哪裡都沒看見他。最後一個沒打開的空間是浴室。\n\n上鎖的浴室裡還是亮著的，我聽到裡面抽風機運作的聲音，沒有聽到水聲。我又叫了幾聲，依舊沒有回應，於是警方再次破門而入。\n\n一打開門便有股味道飄了出來。門後方好像有什麼東西擋住了，不好推開。\n\n我聽到了警方的聲音，對講機裡傳來的交談聲。他們對我說了些什麼，我沒有聽清，但我看到了。\n\n躺在地板的男性。`
+  },
+  // 第 4 頁：相驗報告（PDF 9, p.7）
+  {
+    title: '【林如安的故事（4 / 4）—— 報告】',
+    text: `報告：\n\n姓名：林如安\n性別：男\n年齡：32\n死亡時間：推估為 12/25 04:27\n直接死因：猛烈撞擊後腦\n死亡方式：意外（排除外力介入）\n發現地點：租屋套房浴室（門自內側反鎖，抽風機持續運轉）\n\n現場備註：胃部排空，體內檢出過量咖啡因成分；生前疑因嚴重低血糖及過度疲勞引發暈眩滑倒。推估陳屍逾兩日後由友人報警破門發現。\n\n額外註解：由於氣溫寒冷，加上抽風機持續運作，屍臭味大幅減少，導致屍體被發現的難度增加。\n\n請大家注意身體健康。`
+  }
+];
+
 /* =====================================================================
-   5. 流程控制、打字機與事件監聽
+   7. 流程控制、打字機、密碼輸入與事件監聽
    ===================================================================== */
 let typewriterTimer = null;
 let isTypewriting = false;
@@ -821,7 +843,7 @@ elStartBtn.addEventListener('click', () => {
   GameState.started = true;
   elTitleScreen.style.display = 'none';
   elPlayArea.style.display = 'flex';
-  renderScene('bedroom_wake');
+  renderScene('opening');
 });
 
 elAudioBtn.addEventListener('click', () => {
@@ -859,8 +881,9 @@ elModalClose.addEventListener('click', () => {
 });
 
 function increaseTruth(delta) {
-  GameState.truth = Math.min(100, GameState.truth + delta);
-  if (GameState.truth >= 70 && !GameState.mutated) {
+  GameState.truth = GameState.truth + delta;
+  // 真相值 >= 5（超過 70%）：標題抽搐質變為暗紅「浴逝」
+  if (GameState.truth >= 5 && !GameState.mutated) {
     GameState.mutated = true;
     triggerTruthMutation();
   }
@@ -947,6 +970,51 @@ function finishTypewriter(callback) {
 
 function renderChoices(scene) {
   elChoices.innerHTML = '';
+
+  // 手機四位數密碼輸入介面
+  if (scene.isPasswordPrompt) {
+    const wrap = document.createElement('div');
+    wrap.style.display = 'flex';
+    wrap.style.gap = '10px';
+    wrap.style.flexWrap = 'wrap';
+    wrap.style.marginBottom = '10px';
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.maxLength = 4;
+    input.placeholder = '輸入4位數字';
+    input.style.background = '#080808';
+    input.style.border = '1px solid #666';
+    input.style.color = '#00ff77';
+    input.style.fontFamily = 'var(--font-pixel)';
+    input.style.fontSize = '1.15rem';
+    input.style.padding = '10px 14px';
+    input.style.letterSpacing = '4px';
+    input.style.width = '180px';
+
+    const submit = document.createElement('button');
+    submit.className = 'choice-btn';
+    submit.style.padding = '10px 20px';
+    submit.textContent = '[ 確認密碼 ]';
+    submit.addEventListener('click', () => {
+      SoundManager.playTypeTick();
+      if (input.value.trim() === '1203') {
+        renderScene('event_pw_success');
+      } else {
+        renderScene('event_pw_fail');
+      }
+    });
+
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') submit.click();
+    });
+
+    wrap.appendChild(input);
+    wrap.appendChild(submit);
+    elChoices.appendChild(wrap);
+    setTimeout(() => input.focus(), 50);
+  }
+
   const choices = typeof scene.choices === 'function' ? scene.choices() : scene.choices;
   if (!choices || choices.length === 0) return;
 
@@ -988,12 +1056,8 @@ function handleChoiceClick(choice) {
     return;
   }
 
-  if (choice.action === 'ending_escape') {
-    showEnding('escape');
-    return;
-  }
-  if (choice.action === 'ending_drown') {
-    showEnding('drown');
+  if (choice.action === 'ending_bad') {
+    showEnding('bad');
     return;
   }
   if (choice.action === 'ending_true') {
@@ -1015,16 +1079,19 @@ function triggerDeath(choiceId, deathKey) {
   GameState.isDead = true;
   GameState.deaths++;
   GameState.traumaSet.add(choiceId);
+  GameState.seenDeaths.add(deathKey);
 
   SoundManager.playDeathSound();
 
   const deathInfo = Deaths[deathKey] || {
-    title: '【 你 死 了 】',
-    desc: '意識被深冷的水流無情吞噬。'
+    desc: '意識被無盡的黑暗吞噬。'
   };
 
-  elDeathReason.textContent = deathInfo.desc;
+  if (deathInfo.onDeath) {
+    deathInfo.onDeath();
+  }
 
+  elDeathReason.textContent = deathInfo.desc;
   elDeathFlash.style.opacity = '1';
   elDeathOverlay.style.display = 'flex';
 
@@ -1042,7 +1109,7 @@ function awakenFromDeath() {
   SoundManager.playHeartbeat();
 
   updateHud();
-  renderScene('bedroom_wake');
+  renderScene('wakeup_transition');
 }
 
 function updateHud() {
@@ -1053,7 +1120,8 @@ function updateHud() {
     elHudLoop.classList.remove('visible');
   }
 
-  if (GameState.truth >= 70 && !GameState.mutated) {
+  if (GameState.truth >= 5 && !GameState.mutated) {
+    GameState.mutated = true;
     triggerTruthMutation();
   }
 }
@@ -1070,7 +1138,7 @@ function updateInventoryBar() {
     const chip = document.createElement('span');
     chip.className = 'item-chip';
     chip.textContent = `[ ${item.name} ]`;
-    chip.title = '點擊查看線索';
+    chip.title = '點擊查看詳情';
     chip.addEventListener('click', () => {
       showItemModal(item);
     });
@@ -1087,48 +1155,152 @@ function showItemModal(item) {
 
 function showEnding(type) {
   GameState.isEnding = true;
-  const end = Endings[type];
-  elEndingTag.textContent = end.tag;
-  elEndingTitle.textContent = end.title;
-  elEndingDesc.textContent = end.desc;
+  elEndingOverlay.style.overflowY = 'auto';
+  elEndingOverlay.style.justifyContent = 'flex-start';
+  elEndingOverlay.style.paddingTop = '48px';
+  elEndingOverlay.style.paddingBottom = '48px';
+
+  let extraWrap = document.getElementById('ending-choice-wrap');
+  if (extraWrap) extraWrap.remove();
 
   if (type === 'true') {
+    const end = Endings.true;
+    elEndingTag.textContent = end.tag;
+    elEndingTitle.textContent = end.title;
+    elEndingDesc.textContent = end.desc;
     elEndingTitle.style.color = '#77ffaa';
-    elEndingRestart.textContent = '[ 迎向新生的晨曦 ]';
+    elEndingRestart.style.display = 'none';
     SoundManager.playAwakenChime();
+
+    extraWrap = document.createElement('div');
+    extraWrap.id = 'ending-choice-wrap';
+    extraWrap.style.display = 'flex';
+    extraWrap.style.gap = '16px';
+    extraWrap.style.justifyContent = 'center';
+    extraWrap.style.flexWrap = 'wrap';
+
+    const btnYes = document.createElement('button');
+    btnYes.className = 'ending-restart-btn';
+    btnYes.textContent = '【是】閱讀林如安的故事';
+    btnYes.addEventListener('click', () => {
+      SoundManager.playTypeTick();
+      GameState.storyPageIndex = 0;
+      showLinRuanStoryPage();
+    });
+
+    const btnNo = document.createElement('button');
+    btnNo.className = 'ending-restart-btn';
+    btnNo.textContent = '【否】關閉視窗';
+    btnNo.addEventListener('click', () => {
+      SoundManager.playTypeTick();
+      elEndingOverlay.style.display = 'none';
+      GameState.isEnding = false;
+      // 保留「查看林如安的故事」按鈕在當前浴室畫面，方便隨時再次開啟
+      renderScene('event_enter_bath');
+    });
+
+    extraWrap.appendChild(btnYes);
+    extraWrap.appendChild(btnNo);
+    elEndingOverlay.appendChild(extraWrap);
   } else {
+    const end = Endings.bad;
+    elEndingTag.textContent = end.tag;
+    elEndingTitle.textContent = end.title;
+    elEndingDesc.textContent = end.desc;
     elEndingTitle.style.color = '#ff4455';
-    elEndingRestart.textContent = '[ 再次墜入輪迴 ]';
+    elEndingRestart.style.display = 'inline-block';
+    elEndingRestart.textContent = '[ 重新開始輪迴（重置） ]';
     SoundManager.playDeathSound();
   }
 
   elEndingOverlay.style.display = 'flex';
+  elEndingOverlay.scrollTop = 0;
+}
+
+function showLinRuanStoryPage() {
+  const page = LinRuanStoryPages[GameState.storyPageIndex];
+  elEndingTag.textContent = 'TRUE ENDING —— 後日談';
+  elEndingTitle.textContent = page.title;
+  elEndingTitle.style.color = '#ffffff';
+  elEndingDesc.textContent = page.text;
+  elEndingRestart.style.display = 'none';
+
+  let extraWrap = document.getElementById('ending-choice-wrap');
+  if (extraWrap) extraWrap.remove();
+
+  extraWrap = document.createElement('div');
+  extraWrap.id = 'ending-choice-wrap';
+  extraWrap.style.display = 'flex';
+  extraWrap.style.gap = '16px';
+  extraWrap.style.justifyContent = 'center';
+  extraWrap.style.flexWrap = 'wrap';
+
+  if (GameState.storyPageIndex > 0) {
+    const prevBtn = document.createElement('button');
+    prevBtn.className = 'ending-restart-btn';
+    prevBtn.textContent = '< (上一頁)';
+    prevBtn.addEventListener('click', () => {
+      SoundManager.playTypeTick();
+      GameState.storyPageIndex--;
+      showLinRuanStoryPage();
+    });
+    extraWrap.appendChild(prevBtn);
+  }
+
+  if (GameState.storyPageIndex < LinRuanStoryPages.length - 1) {
+    const nextBtn = document.createElement('button');
+    nextBtn.className = 'ending-restart-btn';
+    nextBtn.textContent = '> (下一頁)';
+    nextBtn.addEventListener('click', () => {
+      SoundManager.playTypeTick();
+      GameState.storyPageIndex++;
+      showLinRuanStoryPage();
+    });
+    extraWrap.appendChild(nextBtn);
+  } else {
+    const doneBtn = document.createElement('button');
+    doneBtn.className = 'ending-restart-btn';
+    doneBtn.textContent = '[ 結束故事（重置） ]';
+    doneBtn.addEventListener('click', () => {
+      SoundManager.playTypeTick();
+      elEndingOverlay.style.display = 'none';
+      fullReset();
+    });
+    extraWrap.appendChild(doneBtn);
+  }
+
+  elEndingOverlay.appendChild(extraWrap);
+  elEndingOverlay.scrollTop = 0;
 }
 
 function fullReset() {
   SoundManager.setTruthHighBGM(false);
 
+  let extraWrap = document.getElementById('ending-choice-wrap');
+  if (extraWrap) extraWrap.remove();
+
   GameState.started = false;
   GameState.deaths = 0;
   GameState.truth = 0;
   GameState.mutated = false;
-  GameState.currentSceneId = 'bedroom_wake';
+  GameState.currentSceneId = 'opening';
   GameState.traumaSet.clear();
+  GameState.seenDeaths.clear();
   GameState.inventory = {};
+  GameState.clues.clear();
   GameState.isDead = false;
   GameState.isEnding = false;
+  GameState.storyPageIndex = 0;
   GameState.flags = {
-    readPrescription: false,
-    readMirrorNote: false,
-    checkedFridge: false,
-    hasKey: false,
-    cabinetUnlocked: false,
-    hasTowel: false,
-    hasTape: false,
-    wipedMirror: false,
-    playedTape: false,
-    drainedTub: false,
-    inspectedPhoto: false
+    hasAmulet: false,
+    laptopCharged: false,
+    deskSafeDone: false,
+    roadFileDone: false,
+    bathSoundDone: false,
+    recordingOpened: false,
+    recordingListened: false,
+    truthFromData: false,
+    truthFromHead: false
   };
 
   document.body.classList.remove('truth-high');
