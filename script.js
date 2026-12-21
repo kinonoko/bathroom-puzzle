@@ -6,9 +6,7 @@ const SoundManager = {
   masterGain: null,
   enabled: true,
   bgmStarted: false,
-  bgmAudio: new Audio('sounds/bgm.mp3'), // 👈 指向你自己的 BGM 檔
-  bgmNodes: [],
-  truthDissonanceGain: null, // 用來控制「真相 >= 70%」時冒出來的不和諧音
+  bgmAudio: new Audio('sounds/BGM.mp3'), // 👈 指向你自己的 BGM 檔
 
   init() {
     if (!this.ctx) {
@@ -73,7 +71,7 @@ const SoundManager = {
         osc.connect(gain);
         gain.connect(this.masterGain);
         osc.start(now + offset);
-        osc.stop(now + offset + 0.13);
+        osc.stop(now + offset + 0.21);
       });
     } catch (e) {}
   },
