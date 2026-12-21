@@ -6,6 +6,7 @@ const SoundManager = {
   masterGain: null,
   enabled: true,
   bgmStarted: false,
+  bgmAudio: new Audio('sounds/bgm.mp3'), // 👈 指向你自己的 BGM 檔
   bgmNodes: [],
   truthDissonanceGain: null, // 用來控制「真相 >= 70%」時冒出來的不和諧音
 
@@ -23,60 +24,37 @@ const SoundManager = {
     }
   },
 
-  toggle() {
+ toggle() {
     this.enabled = !this.enabled;
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this.enabled ? 1 : 0, this.ctx.currentTime, 0.05);
+    }
+    if (this.bgmAudio) {
+      this.bgmAudio.muted = !this.enabled; // 同步靜音／恢復 BGM
     }
     return this.enabled;
   },
 
   // 動態環境 BGM（低頻壓迫嗡鳴 + 真相值變調層）
+// 播放自己的背景 BGM（自動循環）
   startAmbientBGM() {
-    if (!this.ctx || this.bgmStarted) return;
+    if (this.bgmStarted) return;
     this.bgmStarted = true;
-
     try {
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.value = 180;
-      filter.connect(this.masterGain);
-
-      const baseGain = this.ctx.createGain();
-      baseGain.gain.value = 0.035;
-      baseGain.connect(filter);
-
-      [55, 56.5].forEach((freq) => {
-        const osc = this.ctx.createOscillator();
-        osc.type = 'sawtooth';
-        osc.frequency.value = freq;
-        osc.connect(baseGain);
-        osc.start();
-        this.bgmNodes.push(osc);
-      });
-
-      this.truthDissonanceGain = this.ctx.createGain();
-      this.truthDissonanceGain.gain.value = 0;
-      this.truthDissonanceGain.connect(this.masterGain);
-
-      [58.27, 1480].forEach((freq, idx) => {
-        const osc = this.ctx.createOscillator();
-        osc.type = idx === 0 ? 'sawtooth' : 'sine';
-        osc.frequency.value = freq;
-        const subGain = this.ctx.createGain();
-        subGain.gain.value = idx === 0 ? 0.03 : 0.008;
-        osc.connect(subGain);
-        subGain.connect(this.truthDissonanceGain);
-        osc.start();
-        this.bgmNodes.push(osc);
-      });
+      this.bgmAudio.loop = true;          // 無限循環播放
+      this.bgmAudio.volume = 0.35;        // 音量 0.0 ~ 1.0，怕蓋過音效可以調小
+      this.bgmAudio.muted = !this.enabled;
+      this.bgmAudio.playbackRate = 1.0;
+      this.bgmAudio.play().catch(() => {});
     } catch (e) {}
   },
 
+  // 真相 >= 70% 變成「浴逝」時，讓你的 BGM 放慢變詭異！
   setTruthHighBGM(isHigh) {
-    if (!this.ctx || !this.truthDissonanceGain) return;
     try {
-      this.truthDissonanceGain.gain.setTargetAtTime(isHigh ? 1 : 0, this.ctx.currentTime, 0.8);
+      if (this.bgmAudio) {
+        this.bgmAudio.playbackRate = isHigh ? 0.85 : 1.0;
+      }
     } catch (e) {}
   },
 
