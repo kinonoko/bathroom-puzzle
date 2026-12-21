@@ -1,124 +1,241 @@
-<!DOCTYPE html>
-<html lang="zh-TW">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>浴室 - 極簡像素文字恐怖解謎</title>
-  <!-- Google Fonts: DotGothic16 像素字體與 Press Start 2P 復古數字 -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Press+Start+2P&family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
-  
-  <link rel="stylesheet" href="style.css">
-</head>
-<body>
-  <!-- CRT 像素掃描線與氛圍遮罩 -->
-  <div class="crt-overlay" aria-hidden="true"></div>
-  <div class="vignette-overlay" id="vignette" aria-hidden="true"></div>
+/* =====================================================================
+   1. Web Audio API 純程式音效與動態 BGM 系統
+   ===================================================================== */
+const SoundManager = {
+  ctx: null,
+  masterGain: null,
+  enabled: true,
+  bgmStarted: false,
+  bgmNodes: [],
+  truthDissonanceGain: null, // 用來控制「真相 >= 70%」時冒出來的不和諧音
 
-  <!-- 頂部 HUD 狀態列 -->
-  <header class="hud" id="hud">
-    <div class="hud-title-wrap">
-      <span class="hud-title" id="hud-title">浴室</span>
-      <!-- 輪迴計數：第 1 輪時隱藏，第一次死亡後解鎖 -->
-      <span class="hud-loop" id="hud-loop">輪迴 / 死亡次數：0</span>
-    </div>
-    <div class="hud-tools">
-      <button class="hud-btn" id="audio-toggle-btn" title="切換音效">[ 聲音: 開 ]</button>
-      <button class="hud-btn" id="restart-btn" title="重啟記憶">[ 重置 ]</button>
-    </div>
-  </header>
+  // 啟動錄音室總控台（必須在使用者點擊按鈕後呼叫）
+  init() {
+    if (!this.ctx) {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContext) return;
+      this.ctx = new AudioContext();
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.enabled ? 1 : 0;
+      this.masterGain.connect(this.ctx.destination);
+    }
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume();
+    }
+  },
 
-  <!-- 主遊戲容器 -->
-  <main class="game-container">
-    
-    <!-- 封面標題頁面 -->
-    <section class="title-screen" id="title-screen">
-      <h1 class="title-logo-large">浴 室</h1>
-      <p class="title-subtext">
-        —— 極簡像素文字恐怖解謎 ——<br>
-        「滴... 答... 滴... 答...」<br>
-        是液體滴落的聲音，還是指針行走的聲響
-      </p>
-      <p class="title-quote">
-        那是被困在 07:00 發生的詭異事件。
-      </p>
-      <button class="start-btn" id="start-game-btn">[ 開始遊戲 ]</button>
-      <div class="title-footer">
-        ※ 點擊對話框任意處可快速跳過打字機動畫。<br>
-        請開啟音效以獲得最佳體驗。
-      </div>
-    </section>
+  // 開關靜音（連背景 BGM 也會一起即時靜音！）
+  toggle() {
+    this.enabled = !this.enabled;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(this.enabled ? 1 : 0, this.ctx.currentTime, 0.05);
+    }
+    return this.enabled;
+  },
 
-    <!-- 遊戲互動進行區域 -->
-    <section class="play-area" id="play-area">
-      <!-- 場景狀態資訊 -->
-      <div class="scene-meta">
-        <span class="scene-location" id="scene-location">【 臥室 】</span>
-        <span class="scene-time" id="scene-time">07:00</span>
-      </div>
+  // ── 動態環境 BGM（低頻壓迫嗡鳴 + 真相值變調層）──
+  startAmbientBGM() {
+    if (!this.ctx || this.bgmStarted) return;
+    this.bgmStarted = true;
 
-      <!-- 創傷抗拒提示框 -->
-      <div class="trauma-box" id="trauma-box"></div>
+    try {
+      // 低通濾波器：削掉太刺耳的高頻，留下悶在浴室裡的低頻壓迫感
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 180;
+      filter.connect(this.masterGain);
 
-      <!-- 打字機文字對話框 -->
-      <div class="dialog-box" id="dialog-box" tabindex="0" title="點擊快速顯示全部文字">
-        <span class="typewriter-content" id="typewriter-text"></span>
-        <span class="terminal-cursor" id="terminal-cursor"></span>
-        <span class="skip-hint">[點擊加速]</span>
-      </div>
+      // 主音層：兩個只差 1.5Hz 的鋸齒波，會產生緩慢詭異的「波動感」
+      const baseGain = this.ctx.createGain();
+      baseGain.gain.value = 0.035;
+      baseGain.connect(filter);
 
-      <!-- 互動選項按鈕列表 -->
-      <div class="choices-container" id="choices-container"></div>
+      [55, 56.5].forEach((freq) => {
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.value = freq;
+        osc.connect(baseGain);
+        osc.start();
+        this.bgmNodes.push(osc);
+      });
 
-      <!-- 已掌握線索物品欄 -->
-      <div class="inventory-tray" id="inventory-tray">
-        <span class="inventory-label">已掌握線索：</span>
-        <div id="items-list" style="display:flex; gap:8px; flex-wrap:wrap;">
-          <span style="color:#444; font-size:0.8rem;">(尚無)</span>
-        </div>
-      </div>
-    </section>
+      // 不和諧變調層：平時靜音（0），真相 >= 70% 變成「浴逝」時拉高音量
+      this.truthDissonanceGain = this.ctx.createGain();
+      this.truthDissonanceGain.gain.value = 0;
+      this.truthDissonanceGain.connect(this.masterGain);
 
-  </main>
+      // 小二度不和諧音 + 細微高頻耳鳴
+      [58.27, 1480].forEach((freq, idx) => {
+        const osc = this.ctx.createOscillator();
+        osc.type = idx === 0 ? 'sawtooth' : 'sine';
+        osc.frequency.value = freq;
+        const subGain = this.ctx.createGain();
+        subGain.gain.value = idx === 0 ? 0.03 : 0.008;
+        osc.connect(subGain);
+        subGain.connect(this.truthDissonanceGain);
+        osc.start();
+        this.bgmNodes.push(osc);
+      });
+    } catch (e) {}
+  },
 
-  <!-- 死亡過場遮罩 -->
-  <div class="death-overlay" id="death-overlay">
-    <div class="death-flash" id="death-flash"></div>
-    <h2 class="death-title">【 你 死 了 】</h2>
-    <div class="death-desc" id="death-reason">眼前逐漸陷入一片黑暗... 意識墮入無底深淵。</div>
-    <div class="death-hint">[ 點擊重新甦醒 ]</div>
-  </div>
+  // 切換「浴逝」高真相值 BGM 狀態
+  setTruthHighBGM(isHigh) {
+    if (!this.ctx || !this.truthDissonanceGain) return;
+    try {
+      this.truthDissonanceGain.gain.setTargetAtTime(isHigh ? 1 : 0, this.ctx.currentTime, 0.8);
+    } catch (e) {}
+  },
 
-  <!-- 線索詳情彈窗 -->
-  <div class="modal-overlay" id="item-modal">
-    <div class="modal-box">
-      <h3 class="modal-title" id="modal-item-title">線索詳情</h3>
-      <div class="modal-desc" id="modal-item-desc"></div>
-      <button class="modal-close-btn" id="modal-close-btn" style="margin-left: auto;">[ 關閉 ]</button>
-    </div>
-  </div>
+  // 1. 開始遊戲：復古 07:00 電子鬧鐘「嗶-嗶-嗶！」
+  playGameStart() {
+    if (!this.ctx) return;
+    try {
+      const now = this.ctx.currentTime;
+      [0, 0.18, 0.36].forEach((offset) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(1046, now + offset);
+        gain.gain.setValueAtTime(0.08, now + offset);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.12);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(now + offset);
+        osc.stop(now + offset + 0.13);
+      });
+    } catch (e) {}
+  },
 
-  <!-- 頁內自製確認重置彈窗 -->
-  <div class="modal-overlay" id="confirm-modal">
-    <div class="modal-box">
-      <h3 class="modal-title">重新啟動輪迴？</h3>
-      <div class="modal-desc">確定要完全抹除所有記憶（重返最初第 1 輪迴）嗎？所有的死亡次數與創傷印記將會歸零。</div>
-      <div class="modal-btn-row">
-        <button class="modal-close-btn" id="confirm-cancel-btn">[ 取消 ]</button>
-        <button class="modal-close-btn" id="confirm-ok-btn" style="border-color: #ff3344; color: #ff5566;">[ 確認重置 ]</button>
-      </div>
-    </div>
-  </div>
+  // 2. 打字機微音
+  playTypeTick() {
+    if (!this.ctx) return;
+    try {
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(150 + Math.random() * 45, t);
+      gain.gain.setValueAtTime(0.025, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.04);
+    } catch (e) {}
+  },
 
-  <!-- 結局畫面 -->
-  <div class="ending-overlay" id="ending-overlay">
-    <div class="ending-tag" id="ending-tag">ENDING 1</div>
-    <h2 class="ending-title" id="ending-title">結局標題</h2>
-    <div class="ending-desc" id="ending-desc">結局內容</div>
-    <button class="ending-restart-btn" id="ending-restart-btn">[ 再次墜入輪迴 ]</button>
-  </div>
+  // 3. 水滴聲（原理：頻率快速往下滑落模擬水珠落水）
+  playWaterDrip() {
+    if (!this.ctx) return;
+    try {
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(980 + Math.random() * 120, t);
+      osc.frequency.exponentialRampToValueAtTime(300, t + 0.11);
+      gain.gain.setValueAtTime(0.06, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.13);
+    } catch (e) {}
+  },
 
-  <script src="script.js"></script>
-</body>
-</html>
+  // 4. 死亡衝擊音（低頻墜落 + 白噪音斷音）
+  playDeathSound() {
+    if (!this.ctx) return;
+    try {
+      const t = this.ctx.currentTime;
+      // 低頻重擊
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(130, t);
+      osc.frequency.exponentialRampToValueAtTime(22, t + 0.85);
+      gain.gain.setValueAtTime(0.28, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.9);
+
+      // 白噪音衝擊（隨機亂數填滿音訊緩衝區）
+      const bufferSize = this.ctx.sampleRate * 0.25;
+      const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+      const data = noiseBuffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = noiseBuffer;
+      const noiseGain = this.ctx.createGain();
+      noiseGain.gain.setValueAtTime(0.18, t);
+      noiseGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+      noise.connect(noiseGain);
+      noiseGain.connect(this.masterGain);
+      noise.start(t);
+    } catch (e) {}
+  },
+
+  // 5. 心跳聲（咚—咚）
+  playHeartbeat() {
+    if (!this.ctx) return;
+    try {
+      const now = this.ctx.currentTime;
+      [0, 0.22].forEach((offset, idx) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(idx === 0 ? 70 : 58, now + offset);
+        osc.frequency.exponentialRampToValueAtTime(32, now + offset + 0.16);
+        gain.gain.setValueAtTime(idx === 0 ? 0.22 : 0.15, now + offset);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.18);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(now + offset);
+        osc.stop(now + offset + 0.18);
+      });
+    } catch (e) {}
+  },
+
+  // 6. 甦醒短音
+  playAwakenChime() {
+    if (!this.ctx) return;
+    try {
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(240, t);
+      osc.frequency.exponentialRampToValueAtTime(480, t + 0.45);
+      gain.gain.setValueAtTime(0.1, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.7);
+    } catch (e) {}
+  },
+
+  // 7. 質變為「浴逝」時的故障雜訊
+  playGlitchBurst() {
+    if (!this.ctx) return;
+    try {
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(80, t);
+      osc.frequency.setValueAtTime(440, t + 0.06);
+      osc.frequency.setValueAtTime(110, t + 0.14);
+      osc.frequency.setValueAtTime(620, t + 0.22);
+      gain.gain.setValueAtTime(0.16, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.36);
+    } catch (e) {}
+  }
+};
