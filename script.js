@@ -424,7 +424,7 @@ const Scenes = {
         { id: 'bed_phone', label: '觀察床邊', action: 'event_phone' },
         { id: 'bed_living', label: '觀察客廳', action: 'living_room' },
         { id: 'bed_kitchen', label: '觀察廚房', action: 'kitchen' },
-        { id: 'bed_bath', label: '觀察廁所', action: 'bathroom' }
+        { id: 'bed_bath', label: '觀察浴室', action: 'bathroom' }
       ];
       if (GameState.truth >= 2 && !GameState.flags.hasAmulet) {
         list.push({ id: 'bed_amulet', label: '拿起平安符', action: 'event_amulet' });
