@@ -6,7 +6,7 @@ const SoundManager = {
   masterGain: null,
   enabled: true,
   bgmStarted: false,
-  bgmAudio: new Audio('sound/bgm.aac'), // 若使用其他檔名或格式，請同步修改這裡
+  bgmAudio: new Audio('sound/BGM.aac'), // 若使用其他檔名或格式，請同步修改這裡
 
   init() {
     if (!this.ctx) {
