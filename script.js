@@ -84,7 +84,7 @@ const SoundManager = {
       const gain = this.ctx.createGain();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(150 + Math.random() * 45, t);
-      gain.gain.setValueAtTime(0.60, t);
+      gain.gain.setValueAtTime(0.18, t);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
       osc.connect(gain);
       gain.connect(this.masterGain);
@@ -103,7 +103,7 @@ const SoundManager = {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(980 + Math.random() * 120, t);
       osc.frequency.exponentialRampToValueAtTime(300, t + 0.11);
-      gain.gain.setValueAtTime(0.70, t);
+      gain.gain.setValueAtTime(0.06, t);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
       osc.connect(gain);
       gain.connect(this.masterGain);
@@ -122,7 +122,7 @@ const SoundManager = {
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(130, t);
       osc.frequency.exponentialRampToValueAtTime(22, t + 0.85);
-      gain.gain.setValueAtTime(0.35, t);
+      gain.gain.setValueAtTime(0.28, t);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
       osc.connect(gain);
       gain.connect(this.masterGain);
@@ -209,7 +209,7 @@ const SoundManager = {
 // 背景隨機滴水音效
 setInterval(() => {
   if (GameState.started && !GameState.isDead && !GameState.isEnding) {
-    if (Math.random() < 0.55) {
+    if (Math.random() < 0.35) {
       SoundManager.playWaterDrip();
     }
   }
@@ -240,6 +240,8 @@ const GameState = {
     bathSoundDone: false,
     recordingOpened: false,
     recordingListened: false,
+    trashDone: false,
+    emptyFridgeDone: false,
     truthFromData: false,
     truthFromHead: false
   }
@@ -267,6 +269,10 @@ const ClueData = {
     name: '線索：牆上文字',
     desc: '在顛倒的視角中，隱約看見牆上的血跡寫著歪曲的「ΣO」字樣。'
   },
+  empty_fridge: {
+    name: '線索：空冰箱',
+    desc: '冰箱裡不尋常的沒有任何東西，再怎麼忙都應該要有一兩樣東西的。'
+  },
   mystery_str: {
     name: '線索：神秘字串',
     desc: '筆電的桌面上只剩下一個文字檔案，裡面寫著「fu06xu;3jo4au4a83g412」，是什麼意思呢？'
@@ -278,6 +284,10 @@ const ClueData = {
   exhaust_fan: {
     name: '線索：抽風機',
     desc: '安靜的浴室內規律且不停運轉的低鳴聲，聽起來就像是……抽風機的聲音。'
+  },
+  painkiller: {
+    name: '線索：止痛藥',
+    desc: '客廳垃圾桶最上方丟著好幾包止痛藥。看到它們的當下，頭和腸胃猛然襲來一陣劇烈刺痛。'
   },
   phone_rec: {
     name: '線索：手機錄音',
@@ -361,6 +371,9 @@ const Deaths = {
   },
   death_soup: {
     desc: '你用湯匙舀了一口蛋花湯起來喝，吞入口的瞬間腹部傳來劇烈灼燒。鍋裡的湯變成了黑紅色的不明液體，上頭還飄著各種人體部位。你想催吐，卻只有血液不斷的噴湧而出，隨著血液一起吐出口腔的還有內臟。沒過多久你的腹部變成了一個洞，而你也倒在地上失去了意識...\n\n死因：誤飲詛咒死水。'
+  },
+  death_fridge: {
+    desc: '剛打開冰箱迎面看見的不是食物，而是一大片的紫色觸手，上面還沾有黏液。你驚恐的關上冰箱門，觸手擋住了縫隙，你被它的怪力推的往後一步，隨後滿是黏液的觸手將你整個人拖入冰箱裡慢慢食用...\n\n死因：被觸手吞噬。'
   }
 };
 
@@ -565,7 +578,8 @@ const Scenes = {
           isFatal: true,
           traumaText: '你懼怕同樣的死亡再次發生。如果有東西能帶來安心感的話，或許就有勇氣再嘗試一次了吧。'
         },
-        { id: 'lr_photo', label: '觀察照片', action: 'event_photo' }
+        { id: 'lr_photo', label: '觀察照片', action: 'event_photo' },
+        { id: 'lr_trash', label: '查看垃圾桶', action: 'event_trash' }
       ];
 
       if (GameState.flags.hasAmulet && GameState.seenDeaths.has('death_data')) {
@@ -586,8 +600,28 @@ const Scenes = {
   event_photo: {
     location: '【 事件：照片 】',
     time: '07:00',
-    text: () => `左邊的照片裡是你抱著一隻白色的馬爾濟斯快樂的微笑著，照片裡的男孩笑得十分幸福，懷裡的小狗也正對著鏡頭歪頭。\n\n右邊的照片裡是看起來更年長的你躺在咖啡色貴賓犬旁邊，沒有一個人或狗看著鏡頭，這樣的畫面看起來十分平靜。\n\n真想變年輕呢，回到那個更輕鬆的童年時刻。`,
+    text: () => {
+      if (GameState.truth >= 5) {
+        return `原本可愛的兩張照片全都變得可怖，人臉被塗黑，小狗的身體扭曲變形，一旁還畫滿了紅色哭臉。\n\n真讓人不舒服……你立刻移開視線。`;
+      }
+      return `左邊的照片裡是你抱著一隻白色的馬爾濟斯快樂的微笑著，照片裡的男孩笑得十分幸福，懷裡的小狗也正對著鏡頭歪頭。\n\n右邊的照片裡是看起來更年長的你躺在咖啡色貴賓犬旁邊，沒有一個人或狗看著鏡頭，這樣的畫面看起來十分平靜。\n\n真想變年輕呢，回到那個更輕鬆的童年時刻。`;
+    },
     choices: () => [{ id: 'photo_end', label: '結束觀察', action: 'living_room' }]
+  },
+
+  // 【事件：垃圾桶】（客廳.pdf 新增）
+  event_trash: {
+    location: '【 事件：垃圾桶 】',
+    time: '07:00',
+    onEnter: () => {
+      addClue('painkiller');
+      if (!GameState.flags.trashDone) {
+        GameState.flags.trashDone = true;
+        increaseTruth(1);
+      }
+    },
+    text: () => `雖然不知道為什麼要翻看垃圾桶，但落在最上方的是止痛藥，還是好幾包。\n\n在看到止痛藥的當下，頭和腸胃猛然襲來一陣刺痛。你疼到止不住的喘息，冷汗不停的滴落。`,
+    choices: () => [{ id: 'trash_end', label: '結束觀察', action: 'living_room' }]
   },
 
   // 【事件：門口】
@@ -661,7 +695,7 @@ const Scenes = {
     choices: () => [{ id: 'desk_end', label: '結束觀察', action: 'living_room' }]
   },
 
-  // 【地點：廚房】（PDF 7）
+  // 【地點：廚房】（廚房.pdf 更新）
   kitchen: {
     location: '【 廚房 】',
     time: '07:00',
@@ -669,13 +703,63 @@ const Scenes = {
       if (GameState.truth >= 7) {
         return `原本屬於廚房的空間變成一片虛空，空氣中的嗡鳴震耳欲聾。\n\n快！快跑去浴室！！`;
       } else {
-        return `灶台上有一個鍋子，除此之外所有用具都被妥善收納，整齊的像是完全沒有被使用過。`;
+        return `灶台上有一個鍋子，除此之外所有用具都被妥善收納，整齊的像是完全沒有被使用過。\n\n冰箱突然發出運作的聲響，嚇了你一跳。`;
       }
     },
+    choices: () => {
+      const list = [
+        { id: 'kit_pot', label: '觀察鍋子', action: 'event_pot' },
+        { id: 'kit_fridge', label: '觀察冰箱', action: 'event_fridge' }
+      ];
+      if (GameState.flags.hasAmulet && GameState.seenDeaths.has('death_fridge')) {
+        list.push({ id: 'kit_fridge_exorcise', label: '再次打開冰箱', action: 'event_fridge_exorcise' });
+      }
+      list.push({ id: 'kit_back', label: '回到臥室', action: 'bedroom' });
+      return list;
+    }
+  },
+
+  // 【事件：冰箱】（廚房.pdf 更新）
+  event_fridge: {
+    location: '【 事件：冰箱 】',
+    time: '07:00',
+    text: () => `白色的大型冰箱。你並不是一個常常煮飯的人，裡面常常放著飲料和水果。\n\n偶爾發出巨大的運作聲響，不禁讓人懷疑他到底還能不能正常使用，與此同時還能起到不定時嚇死人的作用。`,
     choices: () => [
-      { id: 'kit_pot', label: '觀察鍋子', action: 'event_pot' },
-      { id: 'kit_back', label: '回到臥室', action: 'bedroom' }
+      {
+        id: 'fridge_open_fatal',
+        label: '打開冰箱',
+        action: 'death_fridge',
+        isFatal: true,
+        traumaText: '想到上次可怕的經歷，你暫時不想再打開一次冰箱了。除非有東西可以除魔？'
+      },
+      { id: 'fridge_back', label: '返回', action: 'kitchen' }
     ]
+  },
+
+  // 【事件：冰箱驅魔】（廚房.pdf 新增）
+  event_fridge_exorcise: {
+    location: '【 事件：冰箱驅魔 】',
+    time: '07:00',
+    text: () => `你握著平安符再次靠近白色的大型冰箱，眼前的冰箱先是劇烈晃動，接著像是沒電似的忽地停下。\n\n安全了……吧…？`,
+    choices: () => [
+      { id: 'fridge_exorcise_open', label: '打開冰箱', action: 'event_empty_fridge' },
+      { id: 'fridge_exorcise_back', label: '返回', action: 'kitchen' }
+    ]
+  },
+
+  // 【事件：空冰箱】（廚房.pdf 新增）
+  event_empty_fridge: {
+    location: '【 事件：空冰箱 】',
+    time: '07:00',
+    onEnter: () => {
+      addClue('empty_fridge');
+      if (!GameState.flags.emptyFridgeDone) {
+        GameState.flags.emptyFridgeDone = true;
+        increaseTruth(1);
+      }
+    },
+    text: () => `你緩緩打開冰箱門，先打開了小縫隙，瞇起眼睛往內部看去，確認沒有紫色物體後才敢全開。\n\n意外的，冰箱裡什麼東西都沒有。照道理來說這不應該發生，再怎麼樣都應該要有一兩樣東西在裡面才對。`,
+    choices: () => [{ id: 'empty_fridge_back', label: '返回', action: 'kitchen' }]
   },
 
   // 【事件：鍋子】
@@ -895,30 +979,12 @@ function triggerTruthMutation() {
   SoundManager.setTruthHighBGM(true);
 
   document.body.classList.add('truth-high');
+  elHudTitle.textContent = '浴䶮';
   elHudTitle.classList.add('mutated');
 
-  // 每一組是 [顯示文字, 幾毫秒後切換]
-  const steps = [
-    ['浴䶮', 0],
-    ['浴室', 250],
-    ['浴█', 550],
-    ['浴死', 850],
-    ['浴室', 1150],
-    ['浴䶮', 1450],
-    ['浴逝', 1750],
-    ['浴▒', 2000],
-    ['浴逝', 2300],
-    ['浴逝', 2600] // 最終定格
-  ];
-
-  steps.forEach(([text, delay]) => {
-    setTimeout(() => {
-      elHudTitle.textContent = text;
-      // 中途再補一點心跳或雜訊（可選）
-      if (delay === 1450) SoundManager.playGlitchBurst();
-      if (delay === 1750) SoundManager.playHeartbeat();
-    }, delay);
-  });
+  setTimeout(() => {
+    elHudTitle.textContent = '浴逝';
+  }, 400);
 }
 
 function renderScene(sceneId) {
@@ -1317,6 +1383,8 @@ function fullReset() {
     bathSoundDone: false,
     recordingOpened: false,
     recordingListened: false,
+    trashDone: false,
+    emptyFridgeDone: false,
     truthFromData: false,
     truthFromHead: false
   };
