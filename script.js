@@ -85,7 +85,7 @@ const SoundManager = {
       const gain = this.ctx.createGain();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(150 + Math.random() * 45, t);
-      gain.gain.setValueAtTime(0.45, t);
+      gain.gain.setValueAtTime(0.70, t);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
       osc.connect(gain);
       gain.connect(this.masterGain);
