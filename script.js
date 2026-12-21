@@ -895,12 +895,30 @@ function triggerTruthMutation() {
   SoundManager.setTruthHighBGM(true);
 
   document.body.classList.add('truth-high');
-  elHudTitle.textContent = '浴䶮';
   elHudTitle.classList.add('mutated');
 
-  setTimeout(() => {
-    elHudTitle.textContent = '浴逝';
-  }, 400);
+  // 每一組是 [顯示文字, 幾毫秒後切換]
+  const steps = [
+    ['浴䶮', 0],
+    ['浴室', 250],
+    ['浴█', 550],
+    ['浴死', 850],
+    ['浴室', 1150],
+    ['浴䶮', 1450],
+    ['浴逝', 1750],
+    ['浴▒', 2000],
+    ['浴逝', 2300],
+    ['浴逝', 2600] // 最終定格
+  ];
+
+  steps.forEach(([text, delay]) => {
+    setTimeout(() => {
+      elHudTitle.textContent = text;
+      // 中途再補一點心跳或雜訊（可選）
+      if (delay === 1450) SoundManager.playGlitchBurst();
+      if (delay === 1750) SoundManager.playHeartbeat();
+    }, delay);
+  });
 }
 
 function renderScene(sceneId) {
