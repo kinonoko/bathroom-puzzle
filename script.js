@@ -231,6 +231,7 @@ const GameState = {
   isDead: false,
   isEnding: false,
   storyPageIndex: 0,     // 林如安的故事分頁索引
+  infiniteLoopLocked: false, // 達成壞結局後鎖定真實重置，直到達成真結局為止
 
   flags: {
     hasAmulet: false,
@@ -374,6 +375,12 @@ const Deaths = {
   },
   death_fridge: {
     desc: '剛打開冰箱迎面看見的不是食物，而是一大片的紫色觸手，上面還沾有黏液。你驚恐的關上冰箱門，觸手擋住了縫隙，你被它的怪力推的往後一步，隨後滿是黏液的觸手將你整個人拖入冰箱裡慢慢食用...\n\n死因：被觸手吞噬。'
+  },
+  death_tangyuan: {
+    desc: '你舀起一湯匙，吹了吹還在冒煙的湯圓後一口吞下。軟嫩的湯圓皮在口中爆開，滾燙的花生餡料噴濺在口腔中，被湯圓皮黏住的嘴唇無法張開，口腔黏膜逐漸被侵蝕，喉嚨口被堵住無法呼吸。炙熱的花生餡在身體內狂舞，直到全身都被融化...\n\n死因：被湯圓暗殺。'
+  },
+  death_wash_face: {
+    desc: '你再次捧起了水，對著臉拍過去、搓揉。搓著搓著，你的視線變得模糊，繼續搓著，你開始聞不到空氣中的異味。你停不下來，只是不斷重複洗臉的動作，直到整張臉都被當成污漬洗淨，不見皮肉...\n\n死因：過度清潔。'
   }
 };
 
@@ -385,7 +392,7 @@ const Scenes = {
   opening: {
     location: '【 臥室 】',
     time: '07:00',
-    text: () => getWakeTextByDeaths(0),
+    text: () => getWakeTextByDeaths(GameState.deaths),
     choices: () => [
       { id: 'open_ticket', label: '尋找高鐵票', action: 'death_pocket', isFatal: true },
       { id: 'open_rush', label: '抓起背包就衝出門', action: 'death_void', isFatal: true },
@@ -534,10 +541,7 @@ const Scenes = {
     text: () => `手機裡有一條長達43分鐘的錄音，錄音前段是你的聲音。你的聲音逐漸變得氣息不穩，在兩聲沉悶的撞擊聲後徹底沒了聲音，後面42分鐘只有抽風機默默運轉的噪音，以及隱約的、幾乎聽不到的呼吸聲。`,
     onEnter: () => {
       addClue('phone_rec');
-      if (!GameState.flags.recordingListened) {
-        GameState.flags.recordingListened = true;
-        increaseTruth(1);
-      }
+      GameState.flags.recordingListened = true;
     },
     choices: () => [
       { id: 'listen_back', label: '返回', action: 'event_pw_success' },
@@ -673,10 +677,7 @@ const Scenes = {
     text: () => `你打開了名為ROAD的檔案，一片白茫茫中有十分微小的黑色。你把他選取後放大，看到了「fu06xu;3jo4au4a83g412」的字串。\n\n會是什麼意思呢？`,
     onEnter: () => {
       addClue('mystery_str');
-      if (!GameState.flags.roadFileDone) {
-        GameState.flags.roadFileDone = true;
-        increaseTruth(1);
-      }
+      GameState.flags.roadFileDone = true;
     },
     choices: () => [{ id: 'file_end', label: '結束觀察', action: 'living_room' }]
   },
@@ -703,12 +704,13 @@ const Scenes = {
       if (GameState.truth >= 7) {
         return `原本屬於廚房的空間變成一片虛空，空氣中的嗡鳴震耳欲聾。\n\n快！快跑去浴室！！`;
       } else {
-        return `灶台上有一個鍋子，除此之外所有用具都被妥善收納，整齊的像是完全沒有被使用過。\n\n冰箱突然發出運作的聲響，嚇了你一跳。`;
+        return `灶台上有一個鍋子，桌上放著一個小碗，除此之外所有用具都被妥善收納，整齊的像是完全沒有被使用過。\n\n冰箱突然發出運作的聲響，嚇了你一跳。`;
       }
     },
     choices: () => {
       const list = [
         { id: 'kit_pot', label: '觀察鍋子', action: 'event_pot' },
+        { id: 'kit_tangyuan', label: '觀察桌子', action: 'event_tangyuan' },
         { id: 'kit_fridge', label: '觀察冰箱', action: 'event_fridge' }
       ];
       if (GameState.flags.hasAmulet && GameState.seenDeaths.has('death_fridge')) {
@@ -779,6 +781,23 @@ const Scenes = {
     ]
   },
 
+  // 【事件：湯圓】（41bd4e2f.pdf 新增）
+  event_tangyuan: {
+    location: '【 事件：湯圓 】',
+    time: '07:00',
+    text: () => `你走近看桌上的小碗，熱騰騰的水氣向你撲來，那是一碗湯圓。\n\n五顆完美的白色湯圓，不知道內餡是什麼？`,
+    choices: () => [
+      {
+        id: 'tangyuan_eat_fatal',
+        label: '吃湯圓',
+        action: 'death_tangyuan',
+        isFatal: true,
+        traumaText: '吃湯圓也是有危險的呢。'
+      },
+      { id: 'tangyuan_back', label: '返回', action: 'kitchen' }
+    ]
+  },
+
   // 【地點：浴室】（PDF 8）
   bathroom: {
     location: '【 浴室 】',
@@ -788,7 +807,7 @@ const Scenes = {
       if (t >= 7) {
         return `這裡是一切的來源，越靠近浴室內低鳴聲越大。\n\n你，真的準備好踏入浴室了嗎？`;
       } else if (t >= 5) {
-        return `浴室的門不知道什麼時候被打開了，門把沒有被破壞的痕跡，他就只是這樣憑空被打開了。`;
+        return `浴室的門不知道什麼時候被打開了，門把沒有被破壞的痕跡，他就只是這樣憑空被打開了。\n\n想進去浴室卻被一股未知的力量拒之門外，浴室內部也看不清，再怎麼推門也沒有用。\n\n或許是少了什麼…？`;
       } else if (t >= 3) {
         return `門鎖貌似有鬆動的跡象，但還是無法開啟。\n\n裡面有股淡淡的怪味飄散出來。`;
       } else if (t >= 1) {
@@ -834,8 +853,61 @@ const Scenes = {
   event_enter_bath: {
     location: '【 事件：踏入浴室 】',
     time: '07:00',
-    text: () => `你鼓起勇氣，再次踏入了浴室裡。一切的真相都在這裡。`,
-    choices: () => [{ id: 'look_down', label: '向下看', action: 'ending_true' }]
+    text: () => `你鼓起勇氣，踏入了浴室裡。沒有回頭路了，一切的真相都在這裡。`,
+    choices: () => [
+      { id: 'go_mirror', label: '走向鏡子', action: 'event_mirror' },
+      { id: 'look_down', label: '向下看', action: 'ending_true' }
+    ]
+  },
+
+  // 【事件：鏡子】
+  event_mirror: {
+    location: '【 事件：鏡子 】',
+    time: '07:00',
+    text: () => `你向前走向鏡子，你看起來很憔悴。\n\n蒼白的皮膚掛著兩個黑眼圈、眼裡滿是血絲、淡紫色的嘴唇，無一不透露著你的疲態。`,
+    choices: () => [
+      { id: 'mirror_wash', label: '洗臉', action: 'event_wash_1' },
+      { id: 'mirror_back', label: '返回', action: 'event_enter_bath' }
+    ]
+  },
+
+  // 【事件：洗臉】
+  event_wash_1: {
+    location: '【 事件：洗臉 】',
+    time: '07:00',
+    text: () => `你打開水龍頭，雙手捧著冰涼的水往臉上潑。\n\n你變得清醒了一點。`,
+    choices: () => [
+      { id: 'wash_again_1', label: '再洗一次臉', action: 'event_wash_2' },
+      { id: 'wash_back_1', label: '返回', action: 'bathroom' }
+    ]
+  },
+
+  // 【事件：再洗一次】
+  event_wash_2: {
+    location: '【 事件：再洗一次 】',
+    time: '07:00',
+    text: () => `你沒有把水龍頭關起來，雙手持續地對著臉潑水，把臉埋入掌心。\n\n你又變得清醒了，或許。`,
+    choices: () => [
+      { id: 'wash_again_2', label: '再洗一次臉', action: 'event_wash_3' },
+      { id: 'wash_back_2', label: '返回', action: 'bathroom' }
+    ]
+  },
+
+  // 【事件：再再洗一次】
+  event_wash_3: {
+    location: '【 事件：再再洗一次 】',
+    time: '07:00',
+    text: () => `你盯著不停流出的水柱，雙手止不住地顫抖，依舊捧著水對著冰冷的臉頰拍下去。\n\n為什麼要一直洗臉？\n\n你覺得或許該停下了。`,
+    choices: () => [
+      {
+        id: 'wash_fatal',
+        label: '再洗一次臉',
+        action: 'death_wash_face',
+        isFatal: true,
+        traumaText: '已經夠乾淨了，除非你希望再體驗一次。'
+      },
+      { id: 'wash_back_3', label: '返回', action: 'bathroom' }
+    ]
   }
 };
 
@@ -937,6 +1009,13 @@ elAudioBtn.addEventListener('click', () => {
 });
 
 elRestartBtn.addEventListener('click', () => {
+  if (GameState.infiniteLoopLocked) {
+    SoundManager.playGlitchBurst();
+    elModalTitle.textContent = '系統警告';
+    elModalDesc.textContent = '【無盡輪迴已開始。】';
+    elItemModal.style.display = 'flex';
+    return;
+  }
   SoundManager.playTypeTick();
   elConfirmModal.style.display = 'flex';
 });
@@ -957,7 +1036,7 @@ elDeathOverlay.addEventListener('click', awakenFromDeath);
 
 elEndingRestart.addEventListener('click', () => {
   elEndingOverlay.style.display = 'none';
-  fullReset();
+  fakeResetToTitle();
 });
 
 elModalClose.addEventListener('click', () => {
@@ -1248,10 +1327,11 @@ function showEnding(type) {
   if (extraWrap) extraWrap.remove();
 
   if (type === 'true') {
+    GameState.infiniteLoopLocked = false; // 達成真結局，解除無盡輪迴重置鎖定
     const end = Endings.true;
     elEndingTag.textContent = end.tag;
     elEndingTitle.textContent = end.title;
-    elEndingDesc.textContent = end.desc;
+    elEndingDesc.textContent = `${end.desc}\n\n恭喜您一共死亡了${GameState.deaths}次`;
     elEndingTitle.style.color = '#77ffaa';
     elEndingRestart.style.display = 'none';
     SoundManager.playAwakenChime();
@@ -1287,10 +1367,11 @@ function showEnding(type) {
     extraWrap.appendChild(btnNo);
     elEndingOverlay.appendChild(extraWrap);
   } else {
+    GameState.infiniteLoopLocked = true; // 達成壞結局，鎖定真實重置
     const end = Endings.bad;
     elEndingTag.textContent = end.tag;
     elEndingTitle.textContent = end.title;
-    elEndingDesc.textContent = end.desc;
+    elEndingDesc.textContent = `${end.desc}\n\n恭喜您一共死亡了${GameState.deaths}次`;
     elEndingTitle.style.color = '#ff4455';
     elEndingRestart.style.display = 'inline-block';
     elEndingRestart.textContent = '[ 重新開始輪迴（重置） ]';
@@ -1357,6 +1438,49 @@ function showLinRuanStoryPage() {
   elEndingOverlay.scrollTop = 0;
 }
 
+// 虛假的重置：回到初始畫面、真相值歸零，但保留死亡數並鎖定真實重置
+function fakeResetToTitle() {
+  SoundManager.setTruthHighBGM(false);
+
+  let extraWrap = document.getElementById('ending-choice-wrap');
+  if (extraWrap) extraWrap.remove();
+
+  GameState.started = false;
+  // GameState.deaths 故意不歸零，繼續累計
+  GameState.infiniteLoopLocked = true;
+  GameState.truth = 0;
+  GameState.mutated = false;
+  GameState.currentSceneId = 'opening';
+  GameState.traumaSet.clear();
+  GameState.seenDeaths.clear();
+  GameState.inventory = {};
+  GameState.clues.clear();
+  GameState.isDead = false;
+  GameState.isEnding = false;
+  GameState.storyPageIndex = 0;
+  GameState.flags = {
+    hasAmulet: false,
+    laptopCharged: false,
+    deskSafeDone: false,
+    roadFileDone: false,
+    bathSoundDone: false,
+    recordingOpened: false,
+    recordingListened: false,
+    trashDone: false,
+    emptyFridgeDone: false,
+    truthFromData: false,
+    truthFromHead: false
+  };
+
+  document.body.classList.remove('truth-high');
+  elHudTitle.textContent = '浴室';
+  elHudTitle.classList.remove('mutated');
+  updateHud();
+
+  elPlayArea.style.display = 'none';
+  elTitleScreen.style.display = 'flex';
+}
+
 function fullReset() {
   SoundManager.setTruthHighBGM(false);
 
@@ -1365,6 +1489,7 @@ function fullReset() {
 
   GameState.started = false;
   GameState.deaths = 0;
+  GameState.infiniteLoopLocked = false;
   GameState.truth = 0;
   GameState.mutated = false;
   GameState.currentSceneId = 'opening';
