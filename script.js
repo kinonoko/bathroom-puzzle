@@ -777,7 +777,7 @@ const Scenes = {
         isFatal: true,
         traumaText: '一看見蛋花湯你的胃就開始翻江倒海，想起穿腸破肚的經驗，你發誓絕對不會再喝一滴。'
       },
-      { id: 'pot_back', label: '返回廚房', action: 'kitchen' }
+      { id: 'pot_back', label: '返回', action: 'kitchen' }
     ]
   },
 
